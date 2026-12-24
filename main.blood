@@ -107,6 +107,8 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         }
         if keys.len() == 0 && idle % SYNC_TURNS == 0 && sync.obey(mut view, mut app) {
             redraw = true
+            // The place is kept a second after moving, whoever did it.
+            idle = 0
         }
         // Not only on leaving: the terminal may be closed around it. A list of lines has no place.
         if idle == FOLLOW_TURNS && view.under.is_none() {

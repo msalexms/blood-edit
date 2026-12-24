@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- The place of a file is kept also when it moved because of another editor.
+
 ## 0.10.0
 
 - Several logs can move together by time: start the editors with the same `--sync=FILE` and press F6.
