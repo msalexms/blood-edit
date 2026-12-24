@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- `--positions=FILE` remembers the line on which each file was left, and opens it there again.
+
 ## 0.8.1
 
 - Ctrl+W closes too.

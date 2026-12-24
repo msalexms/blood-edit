@@ -1,0 +1,58 @@
+/// Where each file was left, for `--positions=FILE`: one in each line, as its line number, a tab
+/// and its path, the last one used first.
+namespace edit
+
+pub const MAX_PLACES: u64 = 300
+
+/// The line on which `path` was left, from 1.
+pub fn place_of(text: str, path: str) -> Option<u64> {
+    for line in text.split("\n") {
+        if split_place(line) is .Some((n, of)) {
+            if of == path {
+                return .Some(n)
+            }
+        }
+    }
+    .None
+}
+
+/// `text` with `path` left on `line`. A path that would break the lines is not kept.
+pub fn with_place(text: str, path: str, line: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let kept: u64 = 0
+    if !path.contains("\n") && !path.contains("\r") {
+        out.push_str("$line\t$path\n")
+        kept = 1
+    }
+    for old in text.split("\n") {
+        if kept >= MAX_PLACES {
+            break
+        }
+        if split_place(old) is .Some((n, of)) {
+            if of != path {
+                out.push_str("$n\t$of\n")
+                kept += 1
+            }
+        }
+    }
+    out.into_str_lossy()
+}
+
+fn split_place(line: str) -> Option<(u64, str)> {
+    let whole = line.trim_end()
+    let at = try { whole.find("\t")? } catch { _ => return .None }
+    let n = try { std.num.parse_u64(whole[0..at])? } catch { _ => return .None }
+    if n == 0 || at + 1 >= whole.len() { return .None }
+    .Some((n, whole[at + 1..whole.len()].clone()))
+}
+
+/// The text of the file of places, empty when there is none.
+pub fn read_places(file: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(file)? } catch { _ => "" }
+}
+
+/// Losing a place is no reason to complain.
+pub fn write_place(file: str, path: str, line: u64) needs { std.sys.Fs } {
+    let text = with_place(read_places(file), path, line)
+    try { write_with_mode(file, std.bytes.of_str(text).view_of(), if std.os.target() is .Windows { 0 } else { 0o600 })? } catch { _ => {} }
+}

@@ -1,0 +1,26 @@
+namespace edit
+
+test "each file has one place, the last one first" {
+    let t = with_place("", "C:\\a b\\ñ.txt", 7)
+    t = with_place(t, "/srv/x", 3)
+    assert t == "3\t/srv/x\n7\tC:\\a b\\ñ.txt\n"
+    t = with_place(t, "C:\\a b\\ñ.txt", 9)
+    assert t == "9\tC:\\a b\\ñ.txt\n3\t/srv/x\n"
+    assert place_of(t, "/srv/x") == .Some(3)
+    assert place_of(t, "/srv") is .None
+}
+
+test "lines that are not places are dropped, and there is a limit" {
+    assert with_place("junk\n0\t/zero\n5\t\n-1\t/a\n4\t/b\r\n", "/c", 1) == "1\t/c\n4\t/b\n"
+    assert with_place("4\t/b\n", "/new\nline", 1) == "4\t/b\n"
+    let t = ""
+    for i in 0..MAX_PLACES + 5 { t = with_place(t, "/f$i", 1) }
+    assert place_of(t, "/f5") is .Some(_)
+    assert place_of(t, "/f4") is .None
+}
+
+test "the file of places is asked for" {
+    if parse_options(["--positions=/tmp/p x", "a"]) is .Some(o) { assert o.positions == "/tmp/p x" } else { assert false }
+    if parse_options(["a"]) is .Some(o) { assert o.positions == "" } else { assert false }
+    assert parse_options(["--positions=", "a"]) is .None
+}

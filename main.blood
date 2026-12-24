@@ -117,7 +117,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--wrap] [--trim] [--final-newline] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--wrap] [--trim] [--final-newline] [--positions=FILE] <path>")
         return 1
     }
     let path = options.path.clone()
@@ -135,7 +135,10 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
     view.start(mut app)
-    if options.line is .Some(n) {
+    // A file too big to edit has no line numbers of its own.
+    let places: str = if size is .Some(_) { "" } else { options.positions.clone() }
+    let start: Option<u64> = if options.line.is_some() || places.is_empty() { options.line } else { place_of(read_places(places), path) }
+    if start is .Some(n) {
         app.mode = .GotoLine
         app.input = "$n"
         app.submit()
@@ -149,6 +152,9 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     let clean = run(mut screen, mut app, mut view, mut doc)
     say(LEAVE_SCREEN)
     screen.leave()
+    if !places.is_empty() {
+        write_place(places, path, line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1)
+    }
     if !clean {
         complain("input ended with unsaved changes; the file was not written")
         return 2

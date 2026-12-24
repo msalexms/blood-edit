@@ -70,6 +70,12 @@ try {
     [IO.File]::WriteAllText($lined, "a  `nb`t")
     $r = Invoke-Edit $lined (ConvertTo-Keys 'x^S^Q') '--trim --final-newline --wrap '
     Confirm-Case 'saving tidies the text' ([IO.File]::ReadAllText($lined) -eq "xa`nb`n" -and $r.Code -eq 0) $r.Err
+
+    $left = Join-Path $dir 'left.txt'; $places = Join-Path $dir 'places.txt'
+    [IO.File]::WriteAllText($left, "a`nb`nc`n")
+    $null = Invoke-Edit $left (ConvertTo-Keys '\e[B\e[B^Q') "--positions=`"$places`" "
+    $null = Invoke-Edit $left (ConvertTo-Keys 'x^S^Q') "--positions=`"$places`" "
+    Confirm-Case 'a file opens where it was left' ([IO.File]::ReadAllText($left) -eq "a`nb`nxc`n")
     $r = Invoke-Edit $lined (ConvertTo-Keys '^Q') '--nothing '
     Confirm-Case 'an unknown option is refused' ($r.Code -eq 1 -and $r.Err -match 'usage') $r.Err
     Test-Edit 'mouse and bookmarks' $utf8.GetBytes("a`nb`nc`n") '\e[<0;5;3M\e[1;5Q\e[<0;5;1M\eOQ!^S^Q' $utf8.GetBytes("a`nb`n!c`n")

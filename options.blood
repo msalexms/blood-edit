@@ -23,6 +23,8 @@ pub struct Options {
     trim: bool
     /// Saving ends the text with a line break.
     final_newline: bool
+    /// Where to keep the line on which each file is left; empty for nowhere.
+    positions: str
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -31,7 +33,7 @@ pub fn parse_options(args: [str]) -> Option<Options> {
     if args.len == 0 {
         return .None
     }
-    let o = Options { path: args[args.len - 1].clone(), line: .None, style: Style.default(), trim: false, final_newline: false }
+    let o = Options { path: args[args.len - 1].clone(), line: .None, style: Style.default(), trim: false, final_newline: false, positions: "" }
     for i in 0..args.len - 1 {
         let arg = args[i]
         if arg == "--tabs" {
@@ -52,6 +54,8 @@ pub fn parse_options(args: [str]) -> Option<Options> {
             o.trim = true
         } else if arg == "--final-newline" {
             o.final_newline = true
+        } else if arg.starts_with("--positions=") && arg.len() > 12 {
+            o.positions = arg[12..arg.len()].clone()
         } else if arg.starts_with("+") && number(arg, 1) is .Some(n) {
             o.line = .Some(n)
         } else {

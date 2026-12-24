@@ -28,6 +28,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--wrap` | Long lines go on in the next row |
 | `--trim` | Saving drops the spaces and tabs at the end of each line |
 | `--final-newline` | Saving ends the text with a line break |
+| `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
 | `--no-numbers` | No line numbers |
 
 A file that already indents with tabs gets tabs whatever the options say. The path is always the last argument.
