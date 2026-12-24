@@ -1,0 +1,139 @@
+namespace edit
+
+fn wrapped(text: str, cols: u64, rows: u64) -> App {
+    let a = App.styled(text, "a.txt", Style { spaces: 4, auto_indent: true, wrap: true, numbers: false })
+    a.resize(cols, rows)
+    a
+}
+
+fn cuts(text: str, width: u64) -> str {
+    let parts = parts_of(text, 0, text.len(), width)
+    let out: Vec<str> = []
+    for i in 0..parts.len() {
+        out.push(text[parts[i]..(if i + 1 < parts.len() { parts[i + 1] } else { text.len() })].clone())
+    }
+    std.text.join(out, "|")
+}
+
+test "a line is cut after a blank, or where the row ends" {
+    assert cuts("", 5) == ""
+    assert cuts("short", 5) == "short"
+    assert cuts("one two three", 8) == "one two |three"
+    assert cuts("abcdefghij", 4) == "abcd|efgh|ij"
+    assert cuts("ab cdefghij", 4) == "ab |cdef|ghij"
+    // Wide characters don't fit by halves, and one wider than the row is still shown.
+    assert cuts("漢字漢", 3) == "漢|字|漢"
+    assert cuts("漢字", 1) == "漢|字"
+}
+
+test "wrapped rows and the cursor on them" {
+    // Ten columns, one kept for the cursor.
+    let a = wrapped("one two three four\nend", 10, 8)
+    let rows = render_rows(a)
+    assert rows[0].contains("one two ")
+    assert rows[1].contains("three ")
+    assert rows[2].contains("four")
+    assert rows[3].contains("end")
+    assert cursor_screen(a) == (1u64, 1u64)
+    type_in(mut a, "\x1b[C\x1b[C\x1b[B")
+    assert a.ed.cursor() == 10
+    assert cursor_screen(a) == (2u64, 3u64)
+    type_in(mut a, "\x1b[B\x1b[B")
+    assert a.ed.cursor() == 21
+    type_in(mut a, "\x1b[A\x1b[A\x1b[A")
+    assert a.ed.cursor() == 2
+    type_in(mut a, "\x1b[F")
+    assert cursor_screen(a) == (3u64, 5u64)
+}
+
+test "a shorter row takes the cursor to its end without leaving the part" {
+    let a = wrapped("abcdefghi jk lmnopqrstu", 12, 8)
+    assert cuts("abcdefghi jk lmnopqrstu", 11) == "abcdefghi |jk |lmnopqrstu"
+    a.ed.set_cursor(8)
+    type_in(mut a, "\x1b[B")
+    assert a.ed.cursor() == 12
+    assert cursor_screen(a) == (2u64, 3u64)
+    type_in(mut a, "\x1b[B")
+    assert a.ed.cursor() == 21
+}
+
+test "a line longer than the screen is scrolled by rows" {
+    let a = wrapped("abcd ".repeat(20), 11, 5)
+    // Three rows of text, two words in each.
+    for _ in 0..4 {
+        type_in(mut a, "\x1b[B")
+    }
+    assert a.ed.cursor() == 40
+    assert a.top == 0 && a.top_part == 2
+    assert cursor_screen(a) == (3u64, 1u64)
+    type_in(mut a, "\x1b[1;5F")
+    let (row, _) = cursor_screen(a)
+    assert row == 3
+    type_in(mut a, "\x1b[1;5H")
+    assert a.top_part == 0
+    // Edits move the cursor's row too.
+    type_in(mut a, "x".repeat(60))
+    let (after, _) = cursor_screen(a)
+    assert after == 3
+}
+
+test "the mouse on wrapped rows" {
+    let a = wrapped("one two three four\nend", 10, 8)
+    type_in(mut a, "\x1b[<0;2;2M")
+    assert a.ed.cursor() == 9
+    type_in(mut a, "\x1b[<0;2;4M")
+    assert a.ed.cursor() == 20
+    type_in(mut a, "\x1b[<0;9;6M")
+    assert a.ed.cursor() == 22
+    type_in(mut a, "\x1b[<65;1;1M\x1b[<64;1;1M")
+    assert a.top == 0
+}
+
+test "F9 goes from one way to the other" {
+    let a = open("word ".repeat(30), "a.txt")
+    type_in(mut a, "\x1b[F")
+    assert a.left > 0
+    type_in(mut a, "\x1b[20~")
+    assert a.left == 0
+    let (row, _) = cursor_screen(a)
+    assert row > 1
+    type_in(mut a, "\x1b[20~")
+    assert a.left > 0
+}
+
+fn options(args: Vec<str>) -> Option<Options> {
+    parse_options(args.view_of())
+}
+
+test "the options of the command line" {
+    assert options([]) is .None
+    if options(["+12", "--spaces=2", "--wrap", "--trim", "--final-newline", "--no-indent", "--no-numbers", "a.md"]) is .Some(o) {
+        assert o.path == "a.md" && o.line == .Some(12u64)
+        assert o.style == Style { spaces: 2, auto_indent: false, wrap: true, numbers: false }
+        assert o.trim && o.final_newline
+    } else {
+        assert false
+    }
+    // The last one is a path, whatever it looks like.
+    assert options(["--wrap"]) is .Some(_)
+    assert options(["+3"]) is .Some(_)
+    for bad in ["--spaces=0", "--spaces=x", "--spaces=17", "+x", "+", "--other", "a.txt"] {
+        assert options([bad.clone(), "a.txt"]) is .None
+    }
+}
+
+test "how a file is indented" {
+    let two = Style { spaces: 2, auto_indent: true, wrap: false, numbers: true }
+    let a = App.styled("a\n", "a.rs", two)
+    a.resize(40, 8)
+    type_in(mut a, "\t")
+    assert a.ed.text() == "  a\n"
+    let b = App.styled("a\n\tb\n", "a.rs", two)
+    b.resize(40, 8)
+    type_in(mut b, "\t")
+    assert b.ed.text() == "\ta\n\tb\n"
+    let c = App.styled("a\n", "Makefile", Style { spaces: 0, auto_indent: true, wrap: false, numbers: true })
+    c.resize(40, 8)
+    type_in(mut c, "\t")
+    assert c.ed.text() == "\ta\n"
+}

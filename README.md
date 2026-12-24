@@ -3,7 +3,7 @@
 **A full-screen terminal text editor for Windows and Linux, written in Blood.** Run it in a terminal tab:
 
 ```sh
-edit [+LINE] <path>
+edit [OPTIONS] <path>
 ```
 
 A path with nothing there opens an empty document that is created on the first save.
@@ -16,6 +16,21 @@ Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, 
 blood pkg lock
 blood build edit.main -o edit      # edit.exe on Windows
 ```
+
+## Options
+
+| Option | Does |
+| --- | --- |
+| `+LINE` | Opens on that line |
+| `--spaces=N` | Indents with N spaces, from 1 to 16; 4 when nothing is said |
+| `--tabs` | Indents with tabs |
+| `--no-indent` | Enter doesn't keep the indentation |
+| `--wrap` | Long lines go on in the next row |
+| `--trim` | Saving drops the spaces and tabs at the end of each line |
+| `--final-newline` | Saving ends the text with a line break |
+| `--no-numbers` | No line numbers |
+
+A file that already indents with tabs gets tabs whatever the options say. The path is always the last argument.
 
 ## Keys
 
@@ -33,6 +48,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | F7, Shift+F7 | The same with warnings |
 | Ctrl+F2 | Put or remove a bookmark on the line; it follows its line while you edit |
 | F2, Shift+F2 | Next and previous bookmark |
+| F9 | Wrap long lines or scroll them sideways. Wrapped, the vertical keys move by rows and Home and End by whole lines |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste with the editor's own clipboard; without a selection, the whole line |
 | Ctrl+A | Select all |
 | Ctrl+D | Duplicate the selected lines |
@@ -63,7 +79,6 @@ Code is highlighted according to the file name, or else its first lines; `.txt`,
 - CRLF and LF are kept, as is a byte order mark. A file that mixes both is warned about, and saving writes CRLF everywhere.
 - A read-only file is not replaced. On Linux the new file keeps the permissions of the old one.
 - If the file changed on disk since it was read, the first Ctrl+S only warns.
-- A file that indents with tabs gets tabs; otherwise four spaces.
 - Control characters, escape sequences and bidirectional overrides in a file are shown as `^X` or `�`, never sent to the terminal.
 
 ## Input that is not a console
@@ -73,7 +88,7 @@ When stdin is not a terminal, it is left as it is and the bytes are read as type
 ## Limits
 
 - A list of lines stops at 10,000. Following looks at the file size about once a second, so a change that keeps the size is not seen.
-- One file, one cursor, no line wrapping (long lines scroll sideways).
+- One file, one cursor, no split views.
 - Tabs are 4 columns wide.
 - Widths are per character, not per grapheme cluster: emoji joined with skin tones or zero-width joiners may put the cursor off on their line. Zero-width joiners are shown as `�`.
 - Highlighting is a line scanner, not a parser, so it is approximate. Lines over 20,000 bytes are shown without colours. The language is picked when the file is opened.

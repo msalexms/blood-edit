@@ -1,0 +1,180 @@
+/// Long lines on several rows. A line is cut in parts after a blank when there is one, else where
+/// the row ends.
+namespace edit
+
+/// A row of the screen: part `part` of line `line`.
+@derive(Copy, std.Eq)
+pub struct Place {
+    line: u64
+    part: u64
+}
+
+/// Where each part of the line `from..to` starts, `from` first.
+pub fn parts_of(text: str, from: u64, to: u64, width: u64) -> Vec<u64> {
+    let parts: Vec<u64> = [from]
+    let at = from
+    let col: u64 = 0
+    let start_col: u64 = 0
+    // After the last blank of this part.
+    let blank: Option<(u64, u64)> = .None
+    while at < to {
+        let c = cell_at(text, at, col)
+        if col + c.width - start_col > width && at > parts[parts.len() - 1] {
+            let (cut, cut_col) = blank ?? (at, col)
+            parts.push(cut)
+            start_col = cut_col
+            blank = .None
+            continue
+        }
+        at += c.len
+        col += c.width
+        if c.code == 32 || c.code == 9 {
+            blank = .Some((at, col))
+        }
+    }
+    parts
+}
+
+/// The part that holds byte `at`.
+pub fn part_at(parts: Vec<u64>, at: u64) -> u64 {
+    let i: u64 = 0
+    while i + 1 < parts.len() && parts[i + 1] <= at {
+        i += 1
+    }
+    i
+}
+
+/// Whether long lines are shown on several rows.
+pub fn App.wraps(a: App) -> bool {
+    a.style.wrap && a.hits.is_empty()
+}
+
+/// Columns for the text. A wrapped line leaves one for the cursor after its end.
+pub fn App.text_width(a: App) -> u64 {
+    let taken = a.gutter() + a.map_width() + (if a.wraps() { 1 } else { 0 })
+    if a.cols > taken { a.cols - taken } else { 1 }
+}
+
+/// The start of the line `at` is in, its parts and which one it is in.
+fn App.parts_here(a: App, text: str, b: [u8], at: u64) -> (u64, Vec<u64>, u64) {
+    let from = line_start(b, at)
+    let parts = parts_of(text, from, line_end(b, at), a.text_width())
+    let part = part_at(parts, at)
+    (from, parts, part)
+}
+
+/// Moves the view so that the row of the cursor is on it.
+fn App.scroll_wrapped(mut a: App, text: str, b: [u8]) {
+    a.left = 0
+    let cursor = a.ed.cursor()
+    let line = line_of(b, cursor)
+    let (from, parts, part) = a.parts_here(text, b, cursor)
+    if line < a.top || (line == a.top && part < a.top_part) {
+        a.top = line
+        a.top_part = part
+        return
+    }
+    // The first row that still shows the cursor on the last one.
+    let left = a.text_rows() - 1
+    let top = Place { line, part }
+    let at = from
+    while left > 0 {
+        if top.part > 0 {
+            let step = std.num.min(top.part, left)
+            top.part -= step
+            left -= step
+        } else if top.line > 0 {
+            at = line_start(b, at - 1)
+            top.line -= 1
+            top.part = parts_of(text, at, line_end(b, at), a.text_width()).len() - 1
+            left -= 1
+        } else {
+            break
+        }
+    }
+    if top.line > a.top || (top.line == a.top && top.part > a.top_part) {
+        a.top = top.line
+        a.top_part = top.part
+    }
+}
+
+/// Moves the cursor `count` rows up or down, keeping its column on the screen.
+fn App.move_rows(mut a: App, up: bool, count: u64, shift: bool) {
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let cursor = a.ed.cursor()
+    let (from, parts, part) = a.parts_here(text, b, cursor)
+    let goal = a.goal ?? (column_of(text, from, cursor) - column_of(text, from, parts[part]))
+    a.goal = .Some(goal)
+    let moved: u64 = 0
+    while moved < count {
+        if up {
+            if part > 0 {
+                part -= 1
+            } else if from > 0 {
+                from = line_start(b, from - 1)
+                parts = parts_of(text, from, line_end(b, from), a.text_width())
+                part = parts.len() - 1
+            } else {
+                break
+            }
+        } else if part + 1 < parts.len() {
+            part += 1
+        } else {
+            let end = line_end(b, from)
+            if end >= b.len {
+                break
+            }
+            from = end + 1
+            parts = parts_of(text, from, line_end(b, from), a.text_width())
+            part = 0
+        }
+        moved += 1
+    }
+    let to = if moved > 0 { place_in(text, b, from, parts, part, goal) } else if up { 0 } else { b.len }
+    a.ed.select(if shift { a.ed.anchor() } else { to }, to)
+}
+
+/// The byte at column `col` of a part.
+fn place_in(text: str, b: [u8], from: u64, parts: Vec<u64>, part: u64, col: u64) -> u64 {
+    let at = offset_at_column(text, from, line_end(b, from), column_of(text, from, parts[part]) + col)
+    if part + 1 < parts.len() && at >= parts[part + 1] {
+        return text.floor_char_boundary(parts[part + 1] - 1)
+    }
+    std.num.max(at, parts[part])
+}
+
+/// The byte shown on row `row` at column `col` of the text.
+fn App.wrapped_at(a: App, text: str, b: [u8], row: u64, col: u64) -> u64 {
+    let from = offset_of_line(b, a.top)
+    let part = a.top_part
+    let left = row
+    loop {
+        let end = line_end(b, from)
+        let parts = parts_of(text, from, end, a.text_width())
+        let rest = parts.len() - std.num.min(part, parts.len() - 1)
+        if left < rest || end >= b.len {
+            return place_in(text, b, from, parts, std.num.min(part + left, parts.len() - 1), col)
+        }
+        left -= rest
+        part = 0
+        from = end + 1
+    }
+}
+
+/// Row and column of the cursor on the screen, from 0 and without the line numbers.
+fn App.wrapped_cursor(a: App, text: str, b: [u8]) -> (u64, u64) {
+    let cursor = a.ed.cursor()
+    let (from, parts, part) = a.parts_here(text, b, cursor)
+    let line = line_of(b, cursor)
+    let row = part
+    let at = from
+    let n = line
+    while n > a.top {
+        at = line_start(b, at - 1)
+        row += parts_of(text, at, line_end(b, at), a.text_width()).len()
+        n -= 1
+    }
+    (if row > a.top_part { row - a.top_part } else { 0 }, column_of(text, from, cursor) - column_of(text, from, parts[part]))
+}

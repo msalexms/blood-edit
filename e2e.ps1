@@ -67,6 +67,11 @@ try {
     [IO.File]::WriteAllText($lined, "a`nb`nc`n")
     $r = Invoke-Edit $lined (ConvertTo-Keys '!^S^Q') '+3 '
     Confirm-Case 'opens on a line' ([IO.File]::ReadAllText($lined) -eq "a`nb`n!c`n" -and $r.Code -eq 0) $r.Err
+    [IO.File]::WriteAllText($lined, "a  `nb`t")
+    $r = Invoke-Edit $lined (ConvertTo-Keys 'x^S^Q') '--trim --final-newline --wrap '
+    Confirm-Case 'saving tidies the text' ([IO.File]::ReadAllText($lined) -eq "xa`nb`n" -and $r.Code -eq 0) $r.Err
+    $r = Invoke-Edit $lined (ConvertTo-Keys '^Q') '--nothing '
+    Confirm-Case 'an unknown option is refused' ($r.Code -eq 1 -and $r.Err -match 'usage') $r.Err
     Test-Edit 'mouse and bookmarks' $utf8.GetBytes("a`nb`nc`n") '\e[<0;5;3M\e[1;5Q\e[<0;5;1M\eOQ!^S^Q' $utf8.GetBytes("a`nb`n!c`n")
     $bad = [byte[]](0x61, 0xFF, 0x0A)
     Test-Edit 'invalid UTF-8 refused' $bad 'x^S^Q' $bad 1

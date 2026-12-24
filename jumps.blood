@@ -155,6 +155,11 @@ fn App.jump_key(mut a: App, key: Key) -> bool {
                 a.toggle_book(a.cursor_line())
             } else if n == 2 {
                 a.go_to_book(!shift)
+            } else if n == 9 {
+                a.style.wrap = !a.style.wrap
+                a.left = 0
+                a.top_part = 0
+                a.message = if a.style.wrap { "Long lines go on in the next row" } else { "Long lines scroll sideways" }
             }
             true
         },
@@ -180,6 +185,7 @@ fn App.centre(mut a: App) {
     let line = a.cursor_line()
     let height = a.text_rows()
     if line < a.top || line >= a.top + height {
+        a.top_part = 0
         a.top = if line > height / 2 { line - height / 2 } else { 0 }
     }
 }
@@ -312,9 +318,11 @@ fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
         } else {
             a.top = std.num.min(a.top + WHEEL, if count > height { count - height } else { 0 })
         }
+        a.top_part = 0
         // The cursor stays on the screen.
         let line = a.cursor_line()
-        let to = std.num.min(std.num.max(line, a.top), a.top + height - 1)
+        let last = if a.wraps() { line_of(b, a.wrapped_at(text, b, height - 1, 0)) } else { a.top + height - 1 }
+        let to = std.num.min(std.num.max(line, a.top), last)
         if to != line {
             let from = line_start(b, a.ed.cursor())
             let goal = a.goal ?? column_of(text, from, a.ed.cursor())
@@ -341,13 +349,23 @@ fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
         a.centre()
         return
     }
-    let line = std.num.min(a.top + row, count - 1)
     let gutter = a.gutter()
+    let across = if col > gutter { col - gutter } else { 0 }
+    if a.wraps() {
+        let to = a.wrapped_at(text, b, row, across)
+        if act == .Press && col < gutter {
+            a.toggle_book(line_of(b, to))
+        } else {
+            a.ed.select(if act == .Press { to } else { a.ed.anchor() }, to)
+        }
+        return
+    }
+    let line = std.num.min(a.top + row, count - 1)
     if act == .Press && col < gutter {
         a.toggle_book(line)
         return
     }
     let at = offset_of_line(b, line)
-    let to = offset_at_column(text, at, line_end(b, at), a.left + (if col > gutter { col - gutter } else { 0 }))
+    let to = offset_at_column(text, at, line_end(b, at), a.left + across)
     a.ed.select(if act == .Press { to } else { a.ed.anchor() }, to)
 }

@@ -3,10 +3,10 @@ Lock {
     LockedDep {
       name: "console"
       url: "https://github.com/msalexms/blood-console"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "dbe8265a83541907ded309aa556b378d9a7d7265"
-      hash: "blake3:1d257305abe1076aa77dba867e62bb9bdeadeb0d8c18793b6a418a49d3db021b"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "1374578872da2204faf81beccb5eec6afed21341"
+      hash: "blake3:5a7f3599edbc956f1845c512f5e78975f42d5c853e460a62b9245388087050ca"
       caps: [.Stdio, .Tty]
       allow_ffi: true
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Long lines can go on in the next row instead of scrolling sideways: `--wrap`, or F9 while editing.
+- `--spaces=N`, `--tabs` and `--no-indent` say how to indent, `--trim` and `--final-newline` tidy the text on each save, and `--no-numbers` takes the line numbers away.
+- The number of the cursor's line stands out.
+
 ## 0.7.0
 
 - `edit +LINE <path>` opens the file on that line.

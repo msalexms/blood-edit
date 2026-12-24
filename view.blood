@@ -126,6 +126,8 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
     if v.big is .None && size <= MAX_FILE {
         // Half a character may have been written: it is read again next time.
         let fresh: Document = try { Document.open(v.path)? } catch { _ => return false }
+        fresh.trim = doc.trim
+        fresh.final_newline = doc.final_newline
         doc = move fresh
         app.show(doc.text, 0, 0)
         app.ed.set_cursor(app.ed.text().len())

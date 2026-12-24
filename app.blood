@@ -53,6 +53,9 @@ pub struct App {
     /// Display column vertical movement returns to.
     goal: Option<u64>
     top: u64
+    /// The part of line `top` that is on the first row.
+    top_part: u64
+    style: Style
     left: u64
     rows: u64
     cols: u64
@@ -75,7 +78,16 @@ pub struct App {
 }
 
 pub fn App.new(source: str, name: str) -> App {
-    let config = editor.Config { tab_width: TAB_WIDTH, use_spaces: !indents_with_tabs(source), auto_indent: true }
+    App.styled(source, name, Style.default())
+}
+
+fn config_for(source: str, style: Style) -> editor.Config {
+    let tabs = style.spaces == 0 || indents_with_tabs(source)
+    editor.Config { tab_width: if tabs { TAB_WIDTH } else { style.spaces }, use_spaces: !tabs, auto_indent: style.auto_indent }
+}
+
+pub fn App.styled(source: str, name: str, style: Style) -> App {
+    let config = config_for(source, style)
     App {
         ed: editor.Editor.new(source, move config),
         name: name.clone(),
@@ -88,6 +100,8 @@ pub fn App.new(source: str, name: str) -> App {
         quit_armed: false,
         goal: .None,
         top: 0,
+        top_part: 0,
+        style,
         left: 0,
         rows: 24,
         cols: 80,
@@ -96,7 +110,7 @@ pub fn App.new(source: str, name: str) -> App {
         read_only: false,
         big: false,
         place: "",
-        numbered: true,
+        numbered: style.numbers,
         hits: Vec.new<u64>(),
         following: false,
         books: [],
@@ -106,12 +120,13 @@ pub fn App.new(source: str, name: str) -> App {
 
 /// Replaces the text of a read-only view and puts the cursor at `cursor`, `row` rows down.
 pub fn App.show(mut a: App, text: str, cursor: u64, row: u64) {
-    let config = editor.Config { tab_width: TAB_WIDTH, use_spaces: !indents_with_tabs(text), auto_indent: true }
+    let config = config_for(text, a.style)
     a.ed = editor.Editor.new(text, move config)
     a.syntax = Syntax.new(a.name, text)
     a.ed.set_cursor(cursor)
     let line = line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
     a.top = if line > row { line - row } else { 0 }
+    a.top_part = 0
     a.left = 0
     a.scroll_to_cursor()
 }
@@ -181,15 +196,20 @@ pub fn App.scroll_to_cursor(mut a: App) {
     let line = line_of(b.view_of(), cursor)
     let col = column_of(text, line_start(b.view_of(), cursor), cursor)
     let height = a.text_rows()
+    if a.wraps() {
+        a.sync_levels()
+        a.scroll_wrapped(text, b.view_of())
+        a.syntax.sync(text, a.top + height - 1)
+        return
+    }
+    a.top_part = 0
     if line < a.top {
         a.top = line
     } else if line >= a.top + height {
         a.top = line - height + 1
     }
-    let gutter = a.gutter()
     a.sync_levels()
-    let taken = gutter + a.map_width()
-    let width: u64 = if a.cols > taken { a.cols - taken } else { 1 }
+    let width = a.text_width()
     if col < a.left {
         a.left = col
     } else if col >= a.left + width {
@@ -364,6 +384,11 @@ fn App.move_key(mut a: App, dir: Dir, ctrl: bool, shift: bool) {
         } else {
             if ctrl { a.ed.move_word_right(shift) } else { a.ed.move_right(shift) }
         }
+        return
+    }
+    if a.wraps() && dir != .Home && dir != .End {
+        let page = dir == .PageUp || dir == .PageDown
+        a.move_rows(dir == .Up || dir == .PageUp, if page { std.num.max(a.text_rows(), 2) - 1 } else { 1 }, shift)
         return
     }
     // Lines are walked here and not with the library's `move_up` and friends, which keep a

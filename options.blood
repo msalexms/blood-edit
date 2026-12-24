@@ -1,0 +1,66 @@
+/// What the command line asks for.
+namespace edit
+
+/// How a file is indented and shown.
+@derive(Copy, std.Eq)
+pub struct Style {
+    /// Spaces of a level, 0 to use tabs. A file that already indents with tabs gets tabs.
+    spaces: u64
+    auto_indent: bool
+    wrap: bool
+    numbers: bool
+}
+
+pub fn Style.default() -> Style {
+    Style { spaces: TAB_WIDTH, auto_indent: true, wrap: false, numbers: true }
+}
+
+pub struct Options {
+    path: str
+    line: Option<u64>
+    style: Style
+    /// Saving drops the blanks at the end of the lines.
+    trim: bool
+    /// Saving ends the text with a line break.
+    final_newline: bool
+}
+
+/// The last argument is always the path, whatever it looks like. `None` when another one is not
+/// understood.
+pub fn parse_options(args: [str]) -> Option<Options> {
+    if args.len == 0 {
+        return .None
+    }
+    let o = Options { path: args[args.len - 1].clone(), line: .None, style: Style.default(), trim: false, final_newline: false }
+    for i in 0..args.len - 1 {
+        let arg = args[i]
+        if arg == "--tabs" {
+            o.style.spaces = 0
+        } else if arg.starts_with("--spaces=") {
+            let n = number(arg, 9) ?? 0
+            if n < 1 || n > 16 {
+                return .None
+            }
+            o.style.spaces = n
+        } else if arg == "--no-indent" {
+            o.style.auto_indent = false
+        } else if arg == "--no-numbers" {
+            o.style.numbers = false
+        } else if arg == "--wrap" {
+            o.style.wrap = true
+        } else if arg == "--trim" {
+            o.trim = true
+        } else if arg == "--final-newline" {
+            o.final_newline = true
+        } else if arg.starts_with("+") && number(arg, 1) is .Some(n) {
+            o.line = .Some(n)
+        } else {
+            return .None
+        }
+    }
+    .Some(o)
+}
+
+fn number(arg: str, from: u64) -> Option<u64> {
+    try { .Some(std.num.parse_u64(arg[from..arg.len()])?) } catch { _ => .None }
+}

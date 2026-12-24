@@ -16,6 +16,9 @@ pub struct Document {
     bom: bool
     /// The bytes on disk, `None` while the file does not exist.
     disk: Option<std.bytes.Bytes>
+    /// What saving does to the text; see `Options`.
+    trim: bool = false
+    final_newline: bool = false
 }
 
 /// Whether any line ends in CRLF and any in a bare LF: saving would make them all CRLF.
