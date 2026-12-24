@@ -108,8 +108,8 @@ test "saving keeps who can read the file" {
         for mode in [0o600u32, 0o664u32, 0o755u32] {
             std.sys.Fs.write(path, std.bytes.of_str("a"))?
             let fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+            defer std.sys.close_quiet(move fd)
             std.sys.set_file_mode(fd, mode)?
-            std.sys.Fs.close(move fd)?
             let doc = Document.open(path)?
             doc.save("b")?
             assert std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 == mode
