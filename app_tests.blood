@@ -1,0 +1,347 @@
+namespace edit
+
+/// Feeds typed bytes through the decoder into the app and returns the last action.
+fn press(mut a: App, s: str) -> Action {
+    let d = Decoder.new()
+    let b = std.bytes.Bytes.new()
+    b.push_str(s)
+    let keys = d.feed(b.view_of())
+    for k in d.flush() {
+        keys.push(k.clone())
+    }
+    let last: Action = .Continue
+    for k in keys {
+        last = a.handle(k)
+    }
+    last
+}
+
+fn make(s: str) -> App {
+    let a = App.new(s, "t.txt")
+    a.resize(40, 8)
+    a
+}
+
+fn screen(a: App) -> str {
+    std.text.join(render_rows(a), "\n")
+}
+
+fn times(s: str, n: u64) -> str {
+    s.repeat(n)
+}
+
+test "typing, enter and indentation" {
+    let a = make("")
+    let _ = press(mut a, "fn a() {\rx\r}")
+    assert a.ed.text().starts_with("fn a() {\n    x\n")
+}
+
+test "tabs are kept where the file indents with tabs" {
+    let a = make("a\n\tb\n")
+    let _ = press(mut a, "\t")
+    assert a.ed.text() == "\ta\n\tb\n"
+}
+
+test "undo and redo" {
+    let a = make("")
+    let _ = press(mut a, "ab\x1a")
+    assert a.ed.text() == ""
+    let _ = press(mut a, "\x19")
+    assert a.ed.text() == "ab"
+}
+
+test "selection, copy, cut and paste" {
+    let a = make("hello world")
+    let _ = press(mut a, "\x1b[1;6C\x03\x1b[F\x16")
+    assert a.ed.text() == "hello worldhello"
+    let _ = press(mut a, "\x01\x18")
+    assert a.ed.text() == ""
+    let _ = press(mut a, "\x16\x16")
+    assert a.ed.text() == "hello worldhellohello worldhello"
+}
+
+test "copy and cut without a selection take the line" {
+    let a = make("one\ntwo\n")
+    let _ = press(mut a, "\x18\x1b[B\x16")
+    assert a.ed.text() == "two\none\n"
+}
+
+test "duplicate line" {
+    let a = make("one\ntwo")
+    let _ = press(mut a, "\x04")
+    assert a.ed.text() == "one\none\ntwo"
+}
+
+test "vertical movement keeps the display column" {
+    let a = make("\tabc\nxy\n0123456789")
+    let _ = press(mut a, "\x1b[F\x1b[B")
+    assert a.ed.cursor() == 7
+    let _ = press(mut a, "\x1b[B")
+    assert a.ed.cursor() == 15
+    let _ = press(mut a, "\x1b[A\x1b[A")
+    assert a.ed.cursor() == 4
+    let _ = press(mut a, "\x1b[A")
+    assert a.ed.cursor() == 0
+}
+
+test "page keys and document ends" {
+    let a = make("${times("x\n", 30)}end")
+    let _ = press(mut a, "\x1b[6~")
+    assert line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor()) == 5
+    let _ = press(mut a, "\x1b[1;5F")
+    assert a.ed.cursor() == a.ed.text().len()
+    assert a.top == 25
+    let _ = press(mut a, "\x1b[1;5H")
+    assert a.ed.cursor() == 0
+    assert a.top == 0
+}
+
+test "find ignores case, wraps and goes back" {
+    let a = make("Foo bar foo")
+    let _ = press(mut a, "\x06foo\r")
+    assert a.ed.selection() == (0, 3)
+    let _ = press(mut a, "\r")
+    assert a.ed.selection() == (8, 11)
+    let _ = press(mut a, "\r")
+    assert a.ed.selection() == (0, 3)
+    let _ = press(mut a, "\x1b[A")
+    assert a.ed.selection() == (8, 11)
+    let _ = press(mut a, "\x1b")
+    assert a.mode == .Edit
+    let _ = press(mut a, "\x06zzz\r")
+    assert a.message == "No match"
+}
+
+test "replace one by one and all" {
+    let a = make("a a a A")
+    let _ = press(mut a, "\x08a\rbb\ryn")
+    assert a.ed.text() == "bb a a A"
+    let _ = press(mut a, "a")
+    assert a.ed.text() == "bb bb bb A"
+    assert a.mode == .Edit
+}
+
+test "go to line" {
+    let a = make("a\nb\nc\n")
+    let _ = press(mut a, "\x073\r")
+    assert a.ed.cursor() == 4
+    let _ = press(mut a, "\x07999\r")
+    assert a.ed.cursor() == 6
+    let _ = press(mut a, "\x07x\r")
+    assert a.message.starts_with("Type a line number")
+}
+
+test "go to a time in a log" {
+    let log = "start\n2026-12-17 06:50:00 a\n  trace\n2026-12-17 06:55:10 b\n2026-12-18 01:00:00 c\n"
+    let a = make(log)
+    let _ = press(mut a, "\x0706:55\r")
+    assert a.ed.cursor() == 36
+    let _ = press(mut a, "\x0717/12/2026 06:00\r")
+    assert a.ed.cursor() == 6
+    let _ = press(mut a, "\x0718/12/2026 00:00\r")
+    assert a.ed.cursor() == 58
+    let _ = press(mut a, "\x0719/12/2026 00:00\r")
+    assert a.ed.cursor() == 58
+    assert a.message.starts_with("Nothing at or after")
+    let _ = press(mut a, "\x0799:99\r")
+    assert a.message.starts_with("Type a line number")
+    // Without any date in the file, a bare time has no day.
+    let plain = make("a\nb\n")
+    let _ = press(mut plain, "\x0706:55\r")
+    assert plain.message.starts_with("Type a line number")
+}
+
+test "quit asks twice only with unsaved changes" {
+    let a = make("x")
+    assert press(mut a, "\x11") == .Quit
+    let _ = press(mut a, "y")
+    assert press(mut a, "\x11") == .Continue
+    let _ = press(mut a, "z")
+    assert press(mut a, "\x11") == .Continue
+    assert press(mut a, "\x11") == .Quit
+    assert press(mut a, "\x13") == .Save
+}
+
+test "file content never reaches the terminal raw" {
+    let a = make("a\x1b]0;pwn\x07b\x00c\rd\x7f\u{9b}31m\u{202e}e")
+    let shown = screen(a)
+    assert !shown.contains("\x1b]")
+    assert !shown.contains("\x07")
+    assert !shown.contains("\x00")
+    assert !shown.contains("\r")
+    assert !shown.contains("\x7f")
+    assert !shown.contains("\u{9b}")
+    assert !shown.contains("\u{202e}")
+    assert shown.contains("^[")
+    assert shown.contains("^G")
+}
+
+test "names and prompts are sanitized too" {
+    let a = App.new("", "a\x1b[2Jb")
+    a.resize(60, 8)
+    assert !screen(a).contains("\x1b[2J")
+    let _ = press(mut a, "\x06\x1b[200~q\x07\x1b[201~")
+    assert !screen(a).contains("\x07")
+}
+
+test "gutter, tilde rows, status and help" {
+    let a = make("one\ntwo")
+    let rows = render_rows(a)
+    assert rows.len() == 8
+    assert rows[0].contains("  1 ")
+    assert rows[0].contains("one")
+    assert rows[2].contains("~")
+    assert rows[6].contains("t.txt")
+    assert rows[6].contains("Ln 1, Col 1  LF")
+    assert rows[7].contains("^S save")
+    let _ = press(mut a, "x")
+    assert screen(a).contains("[+]")
+}
+
+test "selection is highlighted, line break included" {
+    let a = make("ab\ncd")
+    let _ = press(mut a, "\x1b[C\x1b[1;2B")
+    let rows = render_rows(a)
+    assert rows[0].contains("a\x1b[7mb \x1b[27m")
+    assert rows[1].contains("\x1b[7mc\x1b[27md")
+}
+
+test "horizontal scrolling follows the cursor" {
+    let a = make("${times("a", 50)}END")
+    let _ = press(mut a, "\x1b[F")
+    assert a.left == 53 - 36 + 1
+    assert render_rows(a)[0].contains("aEND")
+    assert cursor_screen(a) == (1, 40)
+    let _ = press(mut a, "\x1b[H")
+    assert a.left == 0
+}
+
+test "wide characters and tabs take their columns" {
+    let a = make("漢\tx")
+    let _ = press(mut a, "\x1b[F")
+    assert cursor_screen(a) == (1, 4 + 5 + 1)
+    assert render_rows(a)[0].contains("漢  x")
+    assert column_of("e\u{301}x", 0, 4) == 2
+}
+
+test "a wide character cut by either edge shows blank" {
+    let a = make("${times("漢", 30)}")
+    let _ = press(mut a, "\x1b[F")
+    assert a.left == 60 - 36 + 1
+    let row = render_rows(a)[0]
+    assert row.contains("\x1b[0m 漢")
+}
+
+test "a tiny terminal does not trap" {
+    let a = make("hello\nworld")
+    for size in [(1u64, 1u64), (2, 2), (5, 3), (12, 4)] {
+        let (cols, rows) = size
+        a.resize(cols, rows)
+        let _ = render(a)
+        let _ = press(mut a, "\x1b[B\x1b[F\x06x")
+        assert render(a).ends_with("\x1b[?2026l")
+        let _ = press(mut a, "\x1b")
+    }
+}
+
+fn row_of(a: App, i: u64) -> str {
+    render_rows(a)[i].clone()
+}
+
+test "code is coloured with the terminal's colours, plain text is not" {
+    let a = App.new("let n = 1 // c\n\"s\"", "a.rs")
+    a.resize(40, 8)
+    assert row_of(a, 0).contains("\x1b[35mlet\x1b[39m n = \x1b[33m1\x1b[39m \x1b[90m// c\x1b[39m")
+    assert row_of(a, 1).contains("\x1b[32m\"s\"\x1b[39m")
+    let plain = make("let n = 1 // c")
+    assert row_of(plain, 0).ends_with("\x1b[0mlet n = 1 // c")
+}
+
+test "a comment opened above colours the lines below, and closing it repaints them" {
+    let a = App.new("x\nlet a\nlet b\n", "a.rs")
+    a.resize(40, 8)
+    assert row_of(a, 1).contains("\x1b[35mlet")
+    let _ = press(mut a, "\x1b[F/*")
+    assert row_of(a, 1).contains("\x1b[90mlet a\x1b[39m")
+    assert row_of(a, 2).contains("\x1b[90mlet b\x1b[39m")
+    let _ = press(mut a, "*/")
+    assert row_of(a, 1).contains("\x1b[35mlet")
+    let _ = press(mut a, "\x1a\x1a\x1a\x1a")
+    assert a.ed.text() == "x\nlet a\nlet b\n"
+    assert row_of(a, 2).contains("\x1b[35mlet")
+}
+
+test "the state reaches the first visible line after jumps and edits" {
+    let a = App.new("/*\n${times("let x\n", 40)}*/\nlet y", "a.rs")
+    a.resize(40, 8)
+    let _ = press(mut a, "\x073\r")
+    let _ = press(mut a, "\x07100\r")
+    assert a.top > 30
+    assert row_of(a, 0).contains("\x1b[90mlet x")
+    assert screen(a).contains("\x1b[35mlet\x1b[39m y")
+    // Removing the opening line repaints what is far below it.
+    let _ = press(mut a, "\x1b[1;5H\x18\x1b[1;5F")
+    assert row_of(a, 0).contains("\x1b[35mlet")
+}
+
+test "editing keeps the states above the change" {
+    let a = App.new(times("let x\n", 50), "a.rs")
+    a.resize(40, 8)
+    let _ = press(mut a, "\x0730\r")
+    let before = a.syntax.marks.len()
+    assert before >= 30
+    let _ = press(mut a, "y")
+    assert a.syntax.marks.len() == before
+}
+
+test "selection keeps its highlight and drops the colour" {
+    let a = App.new("let ab = 1", "a.rs")
+    a.resize(40, 8)
+    let _ = press(mut a, "\x1b[C\x1b[1;2C")
+    assert row_of(a, 0).contains("\x1b[35ml\x1b[39m\x1b[7me\x1b[35m\x1b[27mt\x1b[39m")
+}
+
+test "colours survive scrolling, tabs and wide characters" {
+    let a = App.new("\t\"漢${times("a", 50)}\" x", "a.rs")
+    a.resize(40, 8)
+    assert row_of(a, 0).contains("    \x1b[32m\"漢aaa")
+    let _ = press(mut a, "\x1b[F")
+    let row = row_of(a, 0)
+    assert row.contains("\x1b[32maaa")
+    assert row.ends_with("a\"\x1b[39m x")
+}
+
+test "a very long line is left uncoloured" {
+    let a = App.new("\"${times("a", 20001)}\"\nlet", "a.rs")
+    a.resize(40, 8)
+    assert !row_of(a, 0).contains("\x1b[32m")
+    assert row_of(a, 1).contains("\x1b[35mlet")
+}
+
+test "coloured file content never reaches the terminal raw" {
+    let nasty = "/* \x1b]0;pwn\x07 \x1b[31m\u{9b}31m */\n\"\x1b[2J\r\x00\u{202e}\" # \x1b[5m\x7f"
+    for name in ["a.rs", "a.blood", "a.md", "a.log", "a.html", "a.unknown"] {
+        let a = App.new(nasty, name)
+        a.resize(70, 8)
+        let shown = screen(a)
+        assert !shown.contains("\x1b]")
+        assert !shown.contains("\x1b[31m\u{9b}")
+        assert !shown.contains("\x1b[2J")
+        assert !shown.contains("\x1b[5m")
+        assert !shown.contains("\x07")
+        assert !shown.contains("\x00")
+        assert !shown.contains("\r")
+        assert !shown.contains("\x7f")
+        assert !shown.contains("\u{9b}")
+        assert !shown.contains("\u{202e}")
+    }
+}
+
+test "a long path in the status row keeps the file name" {
+    let a = make("x")
+    a.name = "C:\\Users\\someone\\a\\very\\long\\folder\\chain\\that\\cannot\\possibly\\fit\\notes.txt"
+    let rows = render_rows(a)
+    assert rows[6].contains("notes.txt")
+    assert rows[6].contains("…")
+    assert rows[6].contains("Ln 1, Col 1")
+}

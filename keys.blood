@@ -1,0 +1,340 @@
+/// Decoding the VT input byte stream into keys. No IO: feed bytes, get keys.
+namespace edit
+
+pub const PASTE_LIMIT: u64 = 10485760
+
+@derive(Copy, std.Eq)
+pub enum Dir {
+    Left
+    Right
+    Up
+    Down
+    Home
+    End
+    PageUp
+    PageDown
+}
+
+pub enum Key {
+    /// One typed character.
+    Char(str)
+    /// A bracketed paste, with `\n` line breaks.
+    Paste(str)
+    /// Ctrl with a letter, given in lower case. Ctrl+H arrives as byte 8.
+    Ctrl(u8)
+    Enter
+    Tab
+    BackTab
+    Backspace
+    /// Delete; `true` with Ctrl.
+    Delete(bool)
+    Escape
+    /// A cursor key with `(dir, ctrl, shift)`.
+    Move(Dir, bool, bool)
+}
+
+/// What the start of the buffer holds: `used == 0` means more bytes are needed.
+pub struct Step {
+    used: u64
+    key: Option<Key>
+    paste_begins: bool
+}
+
+fn step(used: u64, move key: Option<Key>) -> Step {
+    Step { used, key, paste_begins: false }
+}
+
+/// One key from the start of `b`.
+pub fn decode_one(b: [u8]) -> Step {
+    if b.len == 0 {
+        return step(0, .None)
+    }
+    let c = b[0]
+    if c == 27u8 {
+        return decode_escape(b)
+    }
+    if c == '\r' || c == '\n' {
+        return step(1, .Some(Key.Enter))
+    }
+    if c == '\t' {
+        return step(1, .Some(Key.Tab))
+    }
+    if c == 127u8 {
+        return step(1, .Some(Key.Backspace))
+    }
+    if c >= 1u8 && c <= 26u8 {
+        return step(1, .Some(Key.Ctrl(c + 96u8)))
+    }
+    if c < 32u8 {
+        return step(1, .None)
+    }
+    let n = utf8_len(c)
+    if n == 0 {
+        return step(1, .None)
+    }
+    let have: u64 = 1
+    while have < n && have < b.len {
+        if b[have] < 128u8 || b[have] >= 192u8 {
+            return step(have, .None)
+        }
+        have += 1
+    }
+    if have < n {
+        return step(0, .None)
+    }
+    try {
+        let s = std.bytes.to_str(b[0..n])?
+        // C1 controls are not text.
+        if n == 2 && c == 194u8 && b[1] < 160u8 {
+            step(n, .None)
+        } else {
+            step(n, .Some(Key.Char(s)))
+        }
+    } catch {
+        std.Malformed { .. } => step(n, .None),
+    }
+}
+
+/// The length of the UTF-8 sequence a lead byte opens, 0 for a byte that opens none.
+fn utf8_len(c: u8) -> u64 {
+    if c < 128u8 {
+        1
+    } else if c < 194u8 {
+        0
+    } else if c < 224u8 {
+        2
+    } else if c < 240u8 {
+        3
+    } else if c < 245u8 {
+        4
+    } else {
+        0
+    }
+}
+
+fn decode_escape(b: [u8]) -> Step {
+    if b.len < 2 {
+        return step(0, .None)
+    }
+    let c = b[1]
+    if c == '[' {
+        return decode_csi(b)
+    }
+    if c == 'O' {
+        if b.len < 3 {
+            return step(0, .None)
+        }
+        return step(3, cursor_key(b[2], false, false))
+    }
+    if c < 32u8 || c == 127u8 {
+        return step(1, .Some(Key.Escape))
+    }
+    // Alt with a key: not bound, so both are swallowed.
+    let n = utf8_len(c)
+    if n == 0 {
+        return step(2, .None)
+    }
+    if 1 + n > b.len {
+        return step(0, .None)
+    }
+    step(1 + n, .None)
+}
+
+fn cursor_key(last: u8, ctrl: bool, shift: bool) -> Option<Key> {
+    if last == 'A' {
+        .Some(Key.Move(.Up, ctrl, shift))
+    } else if last == 'B' {
+        .Some(Key.Move(.Down, ctrl, shift))
+    } else if last == 'C' {
+        .Some(Key.Move(.Right, ctrl, shift))
+    } else if last == 'D' {
+        .Some(Key.Move(.Left, ctrl, shift))
+    } else if last == 'H' {
+        .Some(Key.Move(.Home, ctrl, shift))
+    } else if last == 'F' {
+        .Some(Key.Move(.End, ctrl, shift))
+    } else {
+        .None
+    }
+}
+
+/// `ESC [ params final`.
+fn decode_csi(b: [u8]) -> Step {
+    let i: u64 = 2
+    let first: u64 = 0
+    let second: u64 = 0
+    let field: u64 = 0
+    while i < b.len {
+        let c = b[i]
+        if c >= '0' && c <= '9' {
+            let d = (c - '0').to_u64()
+            if field == 0 && first < 100000 {
+                first = first * 10 + d
+            } else if field == 1 && second < 100000 {
+                second = second * 10 + d
+            }
+        } else if c == ';' {
+            field += 1
+        } else if c >= 64u8 && c <= 126u8 {
+            break
+        } else if c < 32u8 || c >= 127u8 {
+            return step(i, .None)
+        }
+        i += 1
+    }
+    if i >= b.len {
+        return if b.len > 64 { step(b.len, .None) } else { step(0, .None) }
+    }
+    let last = b[i]
+    let used = i + 1
+    let mods: u64 = if field >= 1 && second > 0 { second - 1 } else { 0 }
+    let shift = mods & 1 != 0
+    let ctrl = mods & 4 != 0
+    if last == 'Z' {
+        return step(used, .Some(Key.BackTab))
+    }
+    if last != '~' {
+        return step(used, cursor_key(last, ctrl, shift))
+    }
+    if first == 200 {
+        return Step { used, key: .None, paste_begins: true }
+    }
+    let key: Option<Key> = if first == 1 || first == 7 {
+        .Some(Key.Move(.Home, ctrl, shift))
+    } else if first == 4 || first == 8 {
+        .Some(Key.Move(.End, ctrl, shift))
+    } else if first == 3 {
+        .Some(Key.Delete(ctrl))
+    } else if first == 5 {
+        .Some(Key.Move(.PageUp, ctrl, shift))
+    } else if first == 6 {
+        .Some(Key.Move(.PageDown, ctrl, shift))
+    } else {
+        .None
+    }
+    step(used, key)
+}
+
+/// Bytes waiting for the rest of their sequence, and a paste in progress.
+pub struct Decoder {
+    pending: std.bytes.Bytes
+    paste: std.bytes.Bytes
+    in_paste: bool
+}
+
+pub fn Decoder.new() -> Decoder {
+    Decoder { pending: std.bytes.Bytes.new(), paste: std.bytes.Bytes.new(), in_paste: false }
+}
+
+/// Whether an unfinished sequence is waiting (not counting a paste).
+pub fn Decoder.is_waiting(d: Decoder) -> bool {
+    !d.in_paste && d.pending.len() > 0
+}
+
+/// Adds `bytes` and returns every key they complete.
+pub fn Decoder.feed(mut d: Decoder, bytes: [u8]) -> Vec<Key> {
+    d.pending.push_bytes(bytes)
+    let keys: Vec<Key> = []
+    let at: u64 = 0
+    let len = d.pending.len()
+    while at < len {
+        if d.in_paste {
+            let data = d.pending.view_of()
+            let found = find_paste_end(data, at)
+            let stop = found ?? safe_paste_stop(data, at)
+            if d.paste.len() < PASTE_LIMIT {
+                d.paste.push_bytes(data[at..stop])
+            }
+            at = stop
+            if found is .None {
+                break
+            }
+            at += 6
+            d.in_paste = false
+            keys.push(Key.Paste(paste_text(d.paste.view_of())))
+            d.paste.clear()
+            continue
+        }
+        let s = decode_one(d.pending.view_of()[at..len])
+        if s.used == 0 {
+            break
+        }
+        at += s.used
+        if s.paste_begins {
+            d.in_paste = true
+        }
+        if s.key is .Some(k) {
+            keys.push(k.clone())
+        }
+    }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(d.pending.view_of()[at..len])
+    d.pending = rest
+    keys
+}
+
+/// Called when no more bytes are coming for now: a lone ESC is the Escape key and any other
+/// unfinished sequence is dropped.
+pub fn Decoder.flush(mut d: Decoder) -> Vec<Key> {
+    let keys: Vec<Key> = []
+    if d.is_waiting() {
+        if d.pending.len() == 1 && d.pending.view_of()[0] == 27u8 {
+            keys.push(Key.Escape)
+        }
+        d.pending.clear()
+    }
+    keys
+}
+
+fn paste_marker_at(data: [u8], at: u64, count: u64) -> bool {
+    let marker = [27u8, 91u8, 50u8, 48u8, 49u8, 126u8]
+    let i: u64 = 0
+    while i < count {
+        if data[at + i] != marker[i] {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn find_paste_end(data: [u8], from: u64) -> Option<u64> {
+    let i = from
+    while i + 6 <= data.len {
+        if data[i] == 27u8 && paste_marker_at(data, i, 6) {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Where the paste bytes surely belong to the paste: before a partial end marker.
+fn safe_paste_stop(data: [u8], from: u64) -> u64 {
+    let i = if data.len >= from + 5 { data.len - 5 } else { from }
+    while i < data.len {
+        if data[i] == 27u8 && paste_marker_at(data, i, data.len - i) {
+            return i
+        }
+        i += 1
+    }
+    data.len
+}
+
+/// Pasted bytes as text: invalid UTF-8 replaced, every line break `\n`.
+fn paste_text(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len)
+    let i: u64 = 0
+    while i < bytes.len {
+        if bytes[i] == '\r' {
+            out.push_byte('\n')
+            if i + 1 < bytes.len && bytes[i + 1] == '\n' {
+                i += 1
+            }
+        } else {
+            out.push_byte(bytes[i])
+        }
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}

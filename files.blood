@@ -1,0 +1,143 @@
+/// Reading and writing the edited file without ever corrupting it.
+namespace edit
+
+pub const MAX_FILE: u64 = 10485760
+
+/// Why a file cannot be opened or saved.
+pub struct Refused {
+    why: str
+}
+
+/// A file as it was last read or written.
+pub struct Document {
+    path: str
+    /// The text without the byte order mark.
+    text: str
+    bom: bool
+    /// The bytes on disk, `None` while the file does not exist.
+    disk: Option<std.bytes.Bytes>
+}
+
+/// Whether any line ends in CRLF and any in a bare LF: saving would make them all CRLF.
+pub fn has_mixed_endings(text: str) -> bool {
+    let b = std.bytes.of_str(text)
+    let crlf = false
+    let lf = false
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '\n' {
+            if i > 0 && b[i - 1] == '\r' { crlf = true } else { lf = true }
+        }
+        i += 1
+    }
+    crlf && lf
+}
+
+fn read_bytes(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { Refused } {
+    try {
+        let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+        if info.kind != std.sys.FileKind.File {
+            fail Refused { why: "$path is not a regular file" }
+        }
+        if info.len > MAX_FILE {
+            fail Refused { why: "$path is larger than 10 MB" }
+        }
+        std.sys.Fs.read_regular_bounded(path, MAX_FILE)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Refused { why: "cannot read $path: $kind" },
+        Refused { why } => fail Refused { why: why.clone() },
+    }
+}
+
+/// The size of a file too big to edit, `None` for any other path.
+pub fn big_size(path: str) -> Option<u64> needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+        if info.kind == std.sys.FileKind.File && info.len > MAX_FILE { .Some(info.len) } else { .None }
+    } catch {
+        _ => .None,
+    }
+}
+
+/// The size of `path`, 0 when it is not there.
+pub fn size_of(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.len } catch { _ => 0 }
+}
+
+/// Up to `len` bytes of `path` from `at`; fewer, or none, when it cannot be read. The file is
+/// not kept open, so whoever writes it can still rename or cut it.
+pub fn read_piece(path: str, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } {
+    let out = std.bytes.Bytes.new()
+    try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        let _ = try { std.sys.Fs.read_at(fd, at, len, mut out)? } catch { _ => 0 }
+        std.sys.Fs.close(move fd)?
+    } catch {
+        _ => {},
+    }
+    out.into_vec()
+}
+
+fn file_exists(path: str) -> bool needs { std.sys.Fs } fails { Refused } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Refused { why: "cannot open $path: $kind" },
+    }
+}
+
+/// Stands for a file that is only looked at.
+pub fn Document.view_only(path: str) -> Document {
+    Document { path: path.clone(), text: "", bom: false, disk: .None }
+}
+
+/// Reads `path`; a path with nothing there is a new, empty document.
+pub fn Document.open(path: str) -> Document needs { std.sys.Fs } fails { Refused } {
+    if !file_exists(path)? {
+        return Document { path: path.clone(), text: "", bom: false, disk: .None }
+    }
+    let bytes = read_bytes(path)?
+    let all: str = try {
+        std.bytes.to_str(bytes.view_of())?
+    } catch {
+        std.Malformed { .. } => fail Refused { why: "$path is not valid UTF-8; it was left untouched" },
+    }
+    let bom = all.starts_with("﻿")
+    let text: str = if bom { all[3..all.len()].clone() } else { all }
+    Document { path: path.clone(), text, bom, disk: .Some(bytes) }
+}
+
+/// Whether the file no longer holds what was last read or written.
+pub fn Document.changed_outside(d: Document) -> bool needs { std.sys.Fs } fails { Refused } {
+    if !file_exists(d.path)? {
+        return d.disk.is_some()
+    }
+    if d.disk is .Some(known) {
+        let now = read_bytes(d.path)?
+        return now.view_of() != known.view_of()
+    }
+    true
+}
+
+/// Writes `text` to a temporary file beside the target and renames it over the target.
+pub fn Document.save(mut d: Document, text: str) needs { std.sys.Fs } fails { Refused } {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 3)
+    if d.bom {
+        out.push_str("﻿")
+    }
+    out.push_str(text)
+    try {
+        // A link is followed, so that its target is replaced and not the link.
+        let target: str = d.path.clone()
+        if std.sys.Fs.exists(d.path)? {
+            target = std.sys.Fs.resolve(d.path)?
+            // Renaming over a read-only file would succeed, so it is checked first.
+            let fd = std.sys.Fs.open(target, std.sys.OpenHow.Append)?
+            std.sys.Fs.close(move fd)?
+        }
+        std.sys.Fs.write_durable(target, out.view_of(), std.os.SyncMode.Stable)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail Refused { why: "cannot save: $kind" },
+    }
+    d.disk = .Some(out)
+}

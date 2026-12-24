@@ -1,0 +1,130 @@
+namespace edit
+
+fn bytes_of(s: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_str(s)
+    b
+}
+
+fn show_key(k: Key) -> str {
+    match k {
+        .Char(s) => "char:$s",
+        .Paste(s) => "paste:$s",
+        .Ctrl(c) => "ctrl:${c.to_u64()}",
+        .Enter => "enter",
+        .Tab => "tab",
+        .BackTab => "backtab",
+        .Backspace => "backspace",
+        .Delete(ctrl) => "delete:$ctrl",
+        .Escape => "escape",
+        .Move(dir, ctrl, shift) => {
+            let name: str = match dir {
+                .Left => "left",
+                .Right => "right",
+                .Up => "up",
+                .Down => "down",
+                .Home => "home",
+                .End => "end",
+                .PageUp => "pgup",
+                .PageDown => "pgdn",
+            }
+            let c: str = if ctrl { "C-" } else { "" }
+            let s: str = if shift { "S-" } else { "" }
+            "$c$s$name"
+        },
+    }
+}
+
+fn show_keys(keys: Vec<Key>) -> str {
+    let out = std.bytes.Bytes.new()
+    for k in keys {
+        out.push_str(show_key(k))
+        out.push_str(";")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn decode(s: str) -> str {
+    let d = Decoder.new()
+    show_keys(d.feed(bytes_of(s).view_of()))
+}
+
+/// The same bytes fed one at a time.
+fn decode_slowly(s: str) -> str {
+    let d = Decoder.new()
+    let data = bytes_of(s)
+    let out: str = ""
+    let i: u64 = 0
+    while i < data.len() {
+        out = "$out${show_keys(d.feed(data.view_of()[i..i + 1]))}"
+        i += 1
+    }
+    out
+}
+
+test "plain and control keys" {
+    assert decode("a\r\n\t\x7f") == "char:a;enter;enter;tab;backspace;"
+    assert decode("\x13\x11\x1a\x19\x01\x08") == "ctrl:115;ctrl:113;ctrl:122;ctrl:121;ctrl:97;ctrl:104;"
+    assert decode("\x00\x1c") == ""
+}
+
+test "utf-8 text" {
+    assert decode("ñ€😀漢") == "char:ñ;char:€;char:😀;char:漢;"
+    assert decode_slowly("ñ€😀") == "char:ñ;char:€;char:😀;"
+}
+
+test "invalid utf-8 is dropped" {
+    let d = Decoder.new()
+    let data = std.bytes.Bytes.new()
+    data.push_byte(0xFF)
+    data.push_byte(0xC3)
+    data.push_byte('a')
+    data.push_byte(0x80)
+    data.push_byte('b')
+    assert show_keys(d.feed(data.view_of())) == "char:a;char:b;"
+}
+
+test "cursor keys and their modifiers" {
+    assert decode("\x1b[A\x1b[B\x1b[C\x1b[D") == "up;down;right;left;"
+    assert decode("\x1b[H\x1b[F\x1bOH\x1bOF\x1b[1~\x1b[4~\x1b[7~\x1b[8~") == "home;end;home;end;home;end;home;end;"
+    assert decode("\x1b[5~\x1b[6~\x1b[3~") == "pgup;pgdn;delete:false;"
+    assert decode("\x1b[1;2C\x1b[1;5D\x1b[1;6H\x1b[5;2~\x1b[3;5~") == "S-right;C-left;C-S-home;S-pgup;delete:true;"
+    assert decode("\x1b[Z") == "backtab;"
+    assert decode_slowly("\x1b[1;6C") == "C-S-right;"
+}
+
+test "unknown sequences are swallowed whole" {
+    assert decode("\x1b[?1;2cx") == "char:x;"
+    assert decode("\x1b[15~x\x1bOPx\x1bqx") == "char:x;char:x;char:x;"
+}
+
+test "a lone escape waits, then flushes" {
+    let d = Decoder.new()
+    assert d.feed(bytes_of("\x1b").view_of()).len() == 0
+    assert d.is_waiting()
+    assert show_keys(d.flush()) == "escape;"
+    assert !d.is_waiting()
+    assert decode("\x1b\x1b[A") == "escape;up;"
+    assert decode("\x1b\x11") == "escape;ctrl:113;"
+}
+
+test "flush drops an unfinished sequence" {
+    let d = Decoder.new()
+    assert d.feed(bytes_of("\x1b[1;").view_of()).len() == 0
+    assert d.flush().len() == 0
+    assert show_keys(d.feed(bytes_of("a").view_of())) == "char:a;"
+}
+
+test "bracketed paste is text, not keys" {
+    let s: str = "\x1b[200~a\r\nb\rc\x13\x1b[Ad\x1b[201~z"
+    let want: str = "paste:a\nb\nc\x13\x1b[Ad;char:z;"
+    assert decode(s) == want
+    assert decode_slowly(s) == want
+}
+
+test "a paste survives a flush between its chunks" {
+    let d = Decoder.new()
+    assert d.feed(bytes_of("\x1b[200~one \x1b[20").view_of()).len() == 0
+    assert d.flush().len() == 0
+    assert show_keys(d.feed(bytes_of("1~").view_of())) == "paste:one ;"
+}

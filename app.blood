@@ -1,0 +1,583 @@
+/// The editor's state and what each key does. No IO: saving is asked for with `Action.Save`.
+namespace edit
+
+@derive(Copy, std.Eq)
+pub enum Action {
+    Continue
+    Save
+    Quit
+}
+
+@derive(Copy, std.Eq)
+pub enum Mode {
+    Edit
+    Find
+    ReplaceWhat
+    ReplaceWith
+    ReplaceAsk
+    GotoLine
+    Filter
+}
+
+/// What a key asked for that needs more than the text on hand; the caller does it.
+pub enum Want {
+    Nothing
+    /// The next or previous `query` outside the window of a big file.
+    Find(bool)
+    /// A line number or time typed for a big file.
+    Goto(str)
+    /// The lines that contain a text.
+    Filter(str)
+    /// From the filtered lines to one of them in the file, or just back.
+    Jump(u64)
+    Back
+    /// The start or, when true, the end of a big file.
+    Edge(bool)
+    /// Start or stop showing what is added to the file.
+    Follow
+}
+
+pub struct App {
+    ed: editor.Editor
+    name: str
+    mode: Mode
+    /// The text typed at the prompt.
+    input: str
+    query: str
+    with: str
+    clipboard: str
+    message: str
+    quit_armed: bool
+    /// Display column vertical movement returns to.
+    goal: Option<u64>
+    top: u64
+    left: u64
+    rows: u64
+    cols: u64
+    syntax: Syntax
+    want: Want
+    read_only: bool
+    /// The text is only a part of the file.
+    big: bool
+    /// Shown instead of the line and column.
+    place: str
+    /// Line numbers beside the text.
+    numbered: bool
+    /// The text is a list of filtered lines: where each is in the file.
+    hits: Vec<u64>
+    /// The file is read again when it changes.
+    following: bool
+}
+
+pub fn App.new(source: str, name: str) -> App {
+    let config = editor.Config { tab_width: TAB_WIDTH, use_spaces: !indents_with_tabs(source), auto_indent: true }
+    App {
+        ed: editor.Editor.new(source, move config),
+        name: name.clone(),
+        mode: .Edit,
+        input: "",
+        query: "",
+        with: "",
+        clipboard: "",
+        message: "",
+        quit_armed: false,
+        goal: .None,
+        top: 0,
+        left: 0,
+        rows: 24,
+        cols: 80,
+        syntax: Syntax.new(name, source),
+        want: .Nothing,
+        read_only: false,
+        big: false,
+        place: "",
+        numbered: true,
+        hits: Vec.new<u64>(),
+        following: false,
+    }
+}
+
+/// Replaces the text of a read-only view and puts the cursor at `cursor`, `row` rows down.
+pub fn App.show(mut a: App, text: str, cursor: u64, row: u64) {
+    let config = editor.Config { tab_width: TAB_WIDTH, use_spaces: !indents_with_tabs(text), auto_indent: true }
+    a.ed = editor.Editor.new(text, move config)
+    a.syntax = Syntax.new(a.name, text)
+    a.ed.set_cursor(cursor)
+    let line = line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
+    a.top = if line > row { line - row } else { 0 }
+    a.left = 0
+    a.scroll_to_cursor()
+}
+
+/// The lines of `f` as a read-only list. Enter goes to one, Esc goes back.
+pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
+    let out = std.bytes.Bytes.new()
+    let hits = Vec.new<u64>()
+    for hit in f.hits {
+        if hits.len() > 0 {
+            out.push_str("\n")
+        }
+        hits.push(hit.at)
+        let number = "${hit.line}"
+        push_spaces(mut out, if number.len() < 7 { 7 - number.len() } else { 0 })
+        out.push_str(number)
+        out.push_str("  ")
+        out.push_str(hit.text)
+    }
+    let r = App.new(std.text.from_utf8_lossy(out.view_of()), "results.txt")
+    let more: str = if f.capped { "the first " } else { "" }
+    r.name = "$more${hits.len()} lines with $query"
+    r.place = "Enter: go to it  Esc: back "
+    r.hits = move hits
+    r.read_only = true
+    r.numbered = false
+    r.resize(base.cols, base.rows)
+    r
+}
+
+fn indents_with_tabs(source: str) -> bool {
+    source.starts_with("\t") || source.contains("\n\t")
+}
+
+/// Sets the terminal size and keeps the cursor in view.
+pub fn App.resize(mut a: App, cols: u64, rows: u64) {
+    a.cols = cols
+    a.rows = rows
+    a.scroll_to_cursor()
+}
+
+/// Rows of text: everything but the status and message rows.
+pub fn App.text_rows(a: App) -> u64 {
+    if a.rows > 2 { a.rows - 2 } else { 1 }
+}
+
+/// Columns of the line number gutter, 0 when the terminal is too narrow for one.
+pub fn App.gutter(a: App) -> u64 {
+    if !a.numbered {
+        return 0
+    }
+    let n = a.ed.line_count()
+    let digits: u64 = 1
+    while n >= 10 {
+        n /= 10
+        digits += 1
+    }
+    let width = std.num.max(digits, 3) + 1
+    if a.cols >= width + 8 { width } else { 0 }
+}
+
+/// Moves the view so that the cursor is inside it.
+pub fn App.scroll_to_cursor(mut a: App) {
+    let text = a.ed.text()
+    let b = std.bytes.of_str(text)
+    let cursor = a.ed.cursor()
+    let line = line_of(b.view_of(), cursor)
+    let col = column_of(text, line_start(b.view_of(), cursor), cursor)
+    let height = a.text_rows()
+    if line < a.top {
+        a.top = line
+    } else if line >= a.top + height {
+        a.top = line - height + 1
+    }
+    let gutter = a.gutter()
+    let width: u64 = if a.cols > gutter { a.cols - gutter } else { 1 }
+    if col < a.left {
+        a.left = col
+    } else if col >= a.left + width {
+        a.left = col - width + 1
+    }
+    a.syntax.sync(text, a.top + height - 1)
+}
+
+/// Applies one key.
+pub fn App.handle(mut a: App, key: Key) -> Action {
+    let armed = a.quit_armed
+    a.quit_armed = false
+    a.message = ""
+    if key is .Ctrl(c) && c == 'q' && a.hits.is_empty() {
+        if a.ed.is_dirty() && !armed {
+            a.quit_armed = true
+            a.mode = .Edit
+            a.message = "Unsaved changes. Press Ctrl+Q again to quit without saving."
+            return .Continue
+        }
+        return .Quit
+    }
+    let action: Action = .Continue
+    if a.mode is .Edit {
+        action = if a.read_only { a.view_key(key) } else { a.edit_key(key) }
+    } else {
+        a.prompt_key(key)
+    }
+    a.scroll_to_cursor()
+    action
+}
+
+/// Keys of a read-only view: moving, copying and searching.
+fn App.view_key(mut a: App, key: Key) -> Action {
+    if key is .Move(dir, ctrl, shift) {
+        if a.big && ctrl && !shift && (dir == .Home || dir == .End) {
+            a.want = .Edge(dir == .End)
+        } else {
+            a.move_key(dir, ctrl, shift)
+        }
+        return .Continue
+    }
+    a.goal = .None
+    if !a.hits.is_empty() {
+        if key is .Enter {
+            let line = line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
+            a.want = .Jump(a.hits[std.num.min(line, a.hits.len() - 1)])
+            return .Continue
+        }
+        let leave = if key is .Ctrl(c) { c == 'q' } else { key is .Escape }
+        if leave {
+            a.want = .Back
+            return .Continue
+        }
+    }
+    if key is .Escape {
+        a.ed.set_cursor(a.ed.cursor())
+        return .Continue
+    }
+    if key is .Ctrl(c) {
+        // A list is searched by going back and filtering again.
+        let can = c == 'a' || c == 'c' || c == 'f' || (a.hits.is_empty() && (c == 'g' || c == 'l' || c == 't'))
+        if can {
+            return a.command(c)
+        }
+    }
+    a.message = "Read only"
+    .Continue
+}
+
+fn App.edit_key(mut a: App, key: Key) -> Action {
+    if key is .Move(dir, ctrl, shift) {
+        a.move_key(dir, ctrl, shift)
+        return .Continue
+    }
+    a.goal = .None
+    match key {
+        .Char(s) => a.ed.insert(s),
+        .Paste(s) => a.ed.insert(s),
+        .Enter => a.ed.newline(),
+        .Tab => { let _ = a.ed.indent() },
+        .BackTab => { let _ = a.ed.outdent() },
+        .Backspace => { let _ = a.ed.backspace() },
+        .Delete(ctrl) => {
+            if ctrl {
+                let _ = a.ed.delete_word_right()
+            } else {
+                let _ = a.ed.delete_forward()
+            }
+        },
+        .Ctrl(c) => return a.command(c),
+        .Escape => a.ed.set_cursor(a.ed.cursor()),
+        .Move(_, _, _) => {},
+    }
+    .Continue
+}
+
+fn App.command(mut a: App, c: u8) -> Action {
+    if c == 's' {
+        return .Save
+    }
+    if c == 'z' {
+        if !a.ed.undo() {
+            a.message = "Nothing to undo"
+        }
+    } else if c == 'y' {
+        if !a.ed.redo() {
+            a.message = "Nothing to redo"
+        }
+    } else if c == 'a' {
+        a.ed.select_all()
+    } else if c == 'd' {
+        a.ed.duplicate_lines()
+    } else if c == 'c' {
+        a.copy_selection()
+    } else if c == 'x' {
+        a.copy_selection()
+        let (from, to) = a.ed.selection()
+        if from == to {
+            let _ = a.ed.delete_lines()
+        } else {
+            let _ = a.ed.backspace()
+        }
+    } else if c == 'v' {
+        if !a.clipboard.is_empty() {
+            a.ed.insert(a.clipboard.clone())
+        }
+    } else if c == 'f' {
+        a.open_prompt(.Find)
+    } else if c == 'h' {
+        a.open_prompt(.ReplaceWhat)
+    } else if c == 'g' {
+        a.open_prompt(.GotoLine)
+    } else if c == 'l' {
+        a.open_prompt(.Filter)
+    } else if c == 't' {
+        a.want = .Follow
+    }
+    .Continue
+}
+
+/// The selection, or the whole current line when there is none.
+fn App.copy_selection(mut a: App) {
+    let (from, to) = a.ed.selection()
+    if from != to {
+        a.clipboard = a.ed.selected_text()
+        a.message = "Copied"
+        return
+    }
+    let text = a.ed.text()
+    let b = std.bytes.of_str(text)
+    let ls = line_start(b.view_of(), from)
+    let le = line_end(b.view_of(), from)
+    let line: str = text[ls..le].clone()
+    a.clipboard = "$line\n"
+    a.message = "Copied line"
+}
+
+fn App.move_key(mut a: App, dir: Dir, ctrl: bool, shift: bool) {
+    if dir == .Left || dir == .Right {
+        a.goal = .None
+        if dir == .Left {
+            if ctrl { a.ed.move_word_left(shift) } else { a.ed.move_left(shift) }
+        } else {
+            if ctrl { a.ed.move_word_right(shift) } else { a.ed.move_right(shift) }
+        }
+        return
+    }
+    // Lines are walked here and not with the library's `move_up` and friends, which keep a
+    // character column: with tabs and wide characters the screen column is what matters.
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let cursor = a.ed.cursor()
+    let ls = line_start(b, cursor)
+    let to = cursor
+    if dir == .Home {
+        a.goal = .None
+        to = if ctrl { 0 } else { ls }
+    } else if dir == .End {
+        a.goal = .None
+        to = if ctrl { text.len() } else { line_end(b, cursor) }
+    } else {
+        let goal = a.goal ?? column_of(text, ls, cursor)
+        a.goal = .Some(goal)
+        let up = dir == .Up || dir == .PageUp
+        let count: u64 = if dir == .Up || dir == .Down { 1 } else { std.num.max(a.text_rows(), 2) - 1 }
+        let at = ls
+        let moved: u64 = 0
+        while moved < count {
+            if up {
+                if at == 0 {
+                    break
+                }
+                at = line_start(b, at - 1)
+            } else {
+                let end = line_end(b, at)
+                if end >= b.len {
+                    break
+                }
+                at = end + 1
+            }
+            moved += 1
+        }
+        if moved == 0 {
+            to = if up { 0 } else { b.len }
+        } else {
+            to = offset_at_column(text, at, line_end(b, at), goal)
+        }
+    }
+    let anchor = if shift { a.ed.anchor() } else { to }
+    a.ed.select(anchor, to)
+}
+
+fn App.open_prompt(mut a: App, mode: Mode) {
+    a.mode = mode
+    a.input = ""
+    if mode is .Find || mode is .ReplaceWhat {
+        let selected = a.ed.selected_text()
+        a.input = if !selected.is_empty() && !selected.contains("\n") { selected } else { a.query.clone() }
+    }
+}
+
+fn App.prompt_key(mut a: App, key: Key) {
+    if key is .Escape {
+        a.mode = .Edit
+        return
+    }
+    if a.mode is .ReplaceAsk {
+        a.replace_key(key)
+        return
+    }
+    match key {
+        .Char(s) => a.input = "${a.input}$s",
+        .Paste(s) => a.input = "${a.input}${first_line(s)}",
+        .Backspace => {
+            let len = a.input.len()
+            if len > 0 {
+                let cut = a.input.floor_char_boundary(len - 1)
+                let kept: str = a.input[0..cut].clone()
+                a.input = kept
+            }
+        },
+        .Enter => a.submit(),
+        .Move(dir, _, _) => {
+            if a.mode is .Find && (dir == .Up || dir == .Down) {
+                a.find_from_cursor(dir == .Down)
+            }
+        },
+        .Ctrl(c) => {
+            if a.mode is .Find && c == 'f' {
+                a.find_from_cursor(true)
+            }
+        },
+        .Tab => {},
+        .BackTab => {},
+        .Delete(_) => {},
+        .Escape => {},
+    }
+}
+
+fn first_line(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let end = line_end(b.view_of(), 0)
+    s[0..end].clone()
+}
+
+fn App.submit(mut a: App) {
+    let mode = a.mode
+    if mode is .Find {
+        a.query = a.input.clone()
+        a.find_from_cursor(true)
+    } else if mode is .ReplaceWhat {
+        if a.input.is_empty() {
+            a.mode = .Edit
+        } else {
+            a.query = a.input.clone()
+            a.input = a.with.clone()
+            a.mode = .ReplaceWith
+        }
+    } else if mode is .ReplaceWith {
+        a.with = a.input.clone()
+        // Start at the cursor, or at the start of a selection that is the query.
+        let (from, _) = a.ed.selection()
+        a.ed.set_cursor(from)
+        if a.ed.find(a.query, true, true) {
+            a.mode = .ReplaceAsk
+        } else {
+            a.mode = .Edit
+            a.message = "No match (replace is case-sensitive)"
+        }
+    } else if mode is .Filter {
+        a.mode = .Edit
+        if !a.input.is_empty() {
+            a.want = .Filter(a.input.clone())
+        }
+    } else if mode is .GotoLine {
+        a.mode = .Edit
+        if a.big {
+            a.want = .Goto(a.input.clone())
+            return
+        }
+        if a.input.contains(":") {
+            a.goto_time()
+            return
+        }
+        try {
+            let n = std.num.parse_u64(a.input.trim())?
+            let text = a.ed.text()
+            let b = std.bytes.of_str(text)
+            a.ed.set_cursor(offset_of_line(b.view_of(), if n > 0 { n - 1 } else { 0 }))
+            a.goal = .None
+        } catch {
+            std.Malformed { .. } => a.message = GOTO_HELP,
+            std.Overflow { .. } => a.message = GOTO_HELP,
+        }
+    }
+}
+
+pub const GOTO_HELP: str = "Type a line number, or a time like 06:55 or 17/12/2026 06:55:30"
+
+/// Goes to the first line stamped at or after the typed time. A time without a date is on the
+/// day of the log's first timestamp.
+fn App.goto_time(mut a: App) {
+    let text = a.ed.text()
+    let b = std.bytes.of_str(text)
+    if logtime.parse_target(a.input, logtime.first_time(b.view_of())) is .Some(target) {
+        let at: u64 = 0
+        while at < b.len() {
+            let end = line_end(b.view_of(), at)
+            if logtime.parse_line(b[at..end]) is .Some(t) && t >= target {
+                a.ed.set_cursor(at)
+                a.goal = .None
+                return
+            }
+            at = end + 1
+        }
+        a.message = "Nothing at or after that time in this file"
+    } else {
+        a.message = GOTO_HELP
+    }
+}
+
+/// Selects the next or previous match of the prompt text, ignoring ASCII case.
+pub fn App.find_from_cursor(mut a: App, forward: bool) {
+    a.query = a.input.clone()
+    if a.query.is_empty() {
+        return
+    }
+    // Both sides are folded here: the library's own case-insensitive search copies the whole
+    // text at every position. Folding ASCII keeps byte offsets.
+    let text = fold_ascii(a.ed.text())
+    let query = fold_ascii(a.query)
+    let (from, to) = a.ed.selection()
+    let at = if forward { to } else { from }
+    if editor.find_in(text, query, at, true, forward, !a.big) is .Some(m) {
+        let (start, end) = m
+        a.ed.select(start, end)
+        a.goal = .None
+    } else if a.big {
+        a.want = .Find(forward)
+    } else {
+        a.message = "No match"
+    }
+}
+
+fn fold_ascii(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for c in bytes {
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// `y` or Enter replaces, `n` skips, `a` replaces every match.
+fn App.replace_key(mut a: App, key: Key) {
+    let choice: u8 = 0
+    if key is .Enter {
+        choice = 'y'
+    } else if key is .Char(s) && s.len() == 1 {
+        choice = s.byte(0)
+    }
+    if choice == 'y' {
+        let _ = a.ed.replace_next(a.query, a.with, true)
+        let (from, to) = a.ed.selection()
+        if from == to || a.ed.selected_text() != a.query {
+            a.mode = .Edit
+            a.message = "No more matches"
+        }
+    } else if choice == 'n' {
+        if !a.ed.find(a.query, true, true) {
+            a.mode = .Edit
+        }
+    } else if choice == 'a' {
+        let n = a.ed.replace_all(a.query, a.with, true)
+        a.mode = .Edit
+        a.message = "Replaced $n"
+    }
+}

@@ -1,0 +1,235 @@
+/// The screen as VT text. No IO: `render` turns the state into one frame.
+namespace edit
+
+const RESET: str = "\x1b[0m"
+const REVERSE: str = "\x1b[7m"
+const REVERSE_OFF: str = "\x1b[27m"
+const DIM: str = "\x1b[2m"
+const HELP: str = "^S save  ^Q quit  ^F find  ^H replace  ^G line  ^L filter  ^Z undo"
+const VIEW_HELP: str = "^Q quit  ^F find  ^G line or time  ^L filter lines  ^T follow  ^C copy"
+
+/// Each screen row, top to bottom, without cursor positioning.
+pub fn render_rows(a: App) -> Vec<str> {
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let rows: Vec<str> = []
+    let gutter = a.gutter()
+    let width: u64 = if a.cols > gutter { a.cols - gutter } else { 1 }
+    let (sel_from, sel_to) = a.ed.selection()
+    let at = offset_of_line(b, a.top)
+    let line = a.top
+    let more = line <= line_of(b, b.len)
+    let row: u64 = 0
+    while row < a.text_rows() {
+        let out = std.bytes.Bytes.new()
+        if more {
+            if gutter > 0 {
+                let label = "${line + 1}"
+                out.push_str(DIM)
+                push_spaces(mut out, gutter - 1 - label.len())
+                out.push_str(label)
+                out.push_str(" ")
+                out.push_str(RESET)
+            }
+            let end = line_end(b, at)
+            let spans = a.syntax.spans(line, text[at..end])
+            push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to)
+            if end < b.len {
+                at = end + 1
+                line += 1
+            } else {
+                more = false
+            }
+        } else {
+            out.push_str(DIM)
+            out.push_str("~")
+            out.push_str(RESET)
+        }
+        rows.push(std.text.from_utf8_lossy(out.view_of()))
+        row += 1
+    }
+    if a.rows > 2 {
+        rows.push(status_row(a, text, b))
+    }
+    if a.rows > 1 {
+        rows.push(message_row(a))
+    }
+    rows
+}
+
+/// Columns `left..left + width` of the line `from..to`, coloured by `spans` (offsets within
+/// the line), with the selection reversed and uncoloured.
+fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec<highlight.Span>, left: u64, width: u64, sel_from: u64, sel_to: u64) {
+    let at = from
+    let col: u64 = 0
+    let lit = false
+    let ink = NO_COLOUR
+    let span: u64 = 0
+    while at < to && col < left + width {
+        let c = cell_at(text, at, col)
+        let next = col + c.width
+        if next > left || (c.width == 0 && col > left) {
+            let selected = at >= sel_from && at < sel_to
+            while span < spans.len() && spans[span].end <= at - from {
+                span += 1
+            }
+            let colour = if !selected && span < spans.len() { colour_of(spans[span].kind) } else { NO_COLOUR }
+            if colour != ink {
+                push_colour(mut out, colour)
+                ink = colour
+            }
+            if selected != lit {
+                out.push_str(if selected { REVERSE } else { REVERSE_OFF })
+                lit = selected
+            }
+            let skip: u64 = if col < left { left - col } else { 0 }
+            let used: u64 = if col > left { col - left } else { 0 }
+            if c.width > 0 && next > left + width {
+                push_spaces(mut out, width - used)
+            } else {
+                push_cell(mut out, text, at, c, skip, width - used)
+            }
+        }
+        col = next
+        at += c.len
+    }
+    if ink != NO_COLOUR {
+        push_colour(mut out, NO_COLOUR)
+    }
+    // A selected line break shows as one reversed blank.
+    if at == to && to >= sel_from && to < sel_to && col >= left && col < left + width {
+        if !lit {
+            out.push_str(REVERSE)
+            lit = true
+        }
+        out.push_str(" ")
+    }
+    if lit {
+        out.push_str(REVERSE_OFF)
+    }
+}
+
+fn push_colour(mut out: std.bytes.Bytes, code: u8) {
+    out.push_str("\x1b[")
+    out.push_u64(code.to_u64())
+    out.push_str("m")
+}
+
+/// The 1-based line and column (in characters) of the cursor.
+pub fn position(text: str, b: [u8], cursor: u64) -> (u64, u64) {
+    let at = line_start(b, cursor)
+    let column: u64 = 1
+    while at < cursor {
+        at += std.text.decode_char(text, at).len
+        column += 1
+    }
+    (line_of(b, cursor) + 1, column)
+}
+
+fn status_row(a: App, text: str, b: [u8]) -> str {
+    let (line, column) = position(text, b, a.ed.cursor())
+    let ending: str = if a.ed.is_crlf() { "CRLF" } else { "LF" }
+    let right: str = if a.place.is_empty() { "Ln $line, Col $column  $ending " } else { a.place.clone() }
+    let mark: str = if a.ed.is_dirty() { " [+]" } else { "" }
+    let out = std.bytes.Bytes.new()
+    out.push_str(REVERSE)
+    let room = a.cols
+    let right_width = std.num.min(right.len(), room)
+    let left_room = room - right_width
+    let used: u64 = 0
+    if left_room > mark.len() + 2 {
+        out.push_str(" ")
+        // A long path keeps its end, where the file's name is.
+        let space = left_room - mark.len() - 2
+        let name: str = if column_of(a.name, 0, a.name.len()) > space && space > 1 {
+            "…${tail_of(a.name, space - 1)}"
+        } else {
+            a.name.clone()
+        }
+        used = 1 + push_safe(mut out, name, space)
+        out.push_str(mark)
+        used += mark.len()
+    }
+    push_spaces(mut out, left_room - used)
+    out.push_str(right[0..right_width])
+    out.push_str(RESET)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The prompt's label and typed text, or `None` outside a prompt.
+fn prompt_text(a: App) -> Option<str> {
+    match a.mode {
+        .Edit => .None,
+        .Find => .Some("Find (Enter/Down next, Up previous, Esc close): ${a.input}"),
+        .ReplaceWhat => .Some("Replace: ${a.input}"),
+        .ReplaceWith => .Some("Replace with: ${a.input}"),
+        .ReplaceAsk => .Some("Replace this match? y yes, n skip, a all, Esc stop "),
+        .Filter => .Some("Show only lines with (use | for either): ${a.input}"),
+        .GotoLine => .Some("Go to line or time: ${a.input}"),
+    }
+}
+
+/// The end of `s` that fits in `room` columns, so the typing position stays visible.
+fn tail_of(s: str, room: u64) -> str {
+    let width = column_of(s, 0, s.len())
+    let at: u64 = 0
+    let col: u64 = 0
+    while at < s.len() && width - col > room {
+        let c = cell_at(s, at, col)
+        col += c.width
+        at += c.len
+    }
+    s[at..s.len()].clone()
+}
+
+fn message_row(a: App) -> str {
+    let out = std.bytes.Bytes.new()
+    let room: u64 = if a.cols > 0 { a.cols - 1 } else { 0 }
+    let note: str = if !a.message.is_empty() {
+        a.message.clone()
+    } else if prompt_text(a) is .Some(p) {
+        tail_of(p, room)
+    } else {
+        if a.read_only { VIEW_HELP.clone() } else { HELP.clone() }
+    }
+    let _ = push_safe(mut out, note, room)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The 1-based screen `(row, column)` of the cursor.
+pub fn cursor_screen(a: App) -> (u64, u64) {
+    if prompt_text(a) is .Some(p) {
+        let room: u64 = if a.cols > 0 { a.cols - 1 } else { 0 }
+        let shown = if a.message.is_empty() { tail_of(p, room) } else { a.message.clone() }
+        let col = std.num.min(column_of(shown, 0, shown.len()), room)
+        return (std.num.max(a.rows, 1), col + 1)
+    }
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let cursor = a.ed.cursor()
+    let line = line_of(b, cursor)
+    let col = column_of(text, line_start(b, cursor), cursor)
+    let row: u64 = if line >= a.top { line - a.top } else { 0 }
+    let x: u64 = if col >= a.left { col - a.left } else { 0 }
+    (row + 1, a.gutter() + x + 1)
+}
+
+/// One whole frame: every row erased and redrawn, then the cursor placed. Each row is erased
+/// before it is written, because erasing after a full row would eat its last cell.
+pub fn render(a: App) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\x1b[?2026h\x1b[?25l")
+    let rows = render_rows(a)
+    let i: u64 = 0
+    while i < rows.len() {
+        let n = i + 1
+        out.push_str("\x1b[$n;1H\x1b[0m\x1b[2K")
+        out.push_str(rows[i])
+        i += 1
+    }
+    let (row, col) = cursor_screen(a)
+    out.push_str("\x1b[$row;${col}H\x1b[?25h\x1b[?2026l")
+    std.text.from_utf8_lossy(out.view_of())
+}

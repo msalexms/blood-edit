@@ -1,0 +1,170 @@
+namespace edit
+
+fn feed(mut v: View, mut a: App, s: str) needs { std.sys.Fs } {
+    let d = Decoder.new()
+    let keys = d.feed(std.bytes.of_str(s).view_of())
+    for k in d.flush() {
+        keys.push(k.clone())
+    }
+    for k in keys {
+        let _ = a.handle(k)
+        v.serve(mut a)
+    }
+}
+
+/// The line the cursor is on.
+fn here(a: App) -> str {
+    let text = a.ed.text()
+    let b = std.bytes.of_str(text)
+    let at = a.ed.cursor()
+    text[line_start(b.view_of(), at)..line_end(b.view_of(), at)].clone()
+}
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// 200,000 lines, one per second from 2026-12-17 00:00:00, about 14 MB.
+fn write_log(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    for i in 0..200000u64 {
+        let s = i % 86400
+        out.push_str("2026-12-${17 + i / 86400} ${two(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)} line $i ")
+        out.push_str(if i % 50000 == 7 { "Ärger NeedLe é\r\n" } else { "some padding text for the log\r\n" })
+    }
+    std.sys.Fs.write(path, out.into_vec())?
+}
+
+test "filtering a small file and going to a line" {
+    provide { std.sys.SystemFs } {
+        let a = App.new("one\nerror two\nthree\nWARN four\n", "t.txt")
+        a.resize(60, 8)
+        let v = View.new("t.txt", .None)
+        feed(mut v, mut a, "\x0cerror | warn\r")
+        assert a.ed.text() == "      2  error two\n      4  WARN four"
+        assert a.name == "2 lines with error | warn"
+        feed(mut v, mut a, "x\x13")
+        assert a.message == "No changes to save" || a.message == "Read only"
+        assert a.ed.line_count() == 2
+        feed(mut v, mut a, "\x1b[B\r")
+        assert here(a) == "WARN four"
+        assert !a.read_only
+        feed(mut v, mut a, "\x0cnothing\r")
+        assert a.message == "No lines contain nothing"
+        assert !a.read_only
+    }
+}
+
+test "changes are kept while the list is shown" {
+    provide { std.sys.SystemFs } {
+        let a = App.new("a\nb\n", "t.txt")
+        a.resize(60, 8)
+        let v = View.new("t.txt", .None)
+        feed(mut v, mut a, "x\x0cb\r")
+        assert v.hides_changes()
+        assert !a.ed.is_dirty()
+        feed(mut v, mut a, "\x11")
+        assert a.ed.is_dirty()
+        assert a.ed.text() == "xa\nb\n"
+    }
+}
+
+test "a big file is seen through a window" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let path = "$dir/blood-edit-view-test.log"
+        write_log(path)?
+        defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }
+        let size = big_size(path)
+        assert size is .Some(_)
+        let a = App.new("", path)
+        a.resize(100, 20)
+        let v = View.new(path, size)
+        v.start(mut a)
+        // It opens at the end.
+        feed(mut v, mut a, "\x1b[A")
+        assert here(a).contains(" line 199999 ")
+        assert a.ed.text().len() <= WINDOW
+        // Paging up leaves the first window.
+        for _ in 0..1200 {
+            feed(mut v, mut a, "\x1b[5~")
+        }
+        assert here(a).contains(" line 179599 ")
+        feed(mut v, mut a, "\x1b[1;5H")
+        assert here(a).contains(" line 0 ")
+        assert a.place.starts_with("0% of ")
+        for _ in 0..1000 {
+            feed(mut v, mut a, "\x1b[6~")
+        }
+        assert here(a).contains(" line 17000 ")
+        // Find goes past the window, both ways, and wraps.
+        feed(mut v, mut a, "\x06needle\r")
+        assert here(a).contains(" line 50007 ")
+        assert a.ed.selected_text() == "NeedLe"
+        feed(mut v, mut a, "\r")
+        assert here(a).contains(" line 100007 ")
+        feed(mut v, mut a, "\x1b[A\x1b[A\x1b[A")
+        assert here(a).contains(" line 150007 ")
+        assert a.ed.selected_text() == "NeedLe"
+        feed(mut v, mut a, "\x1b")
+        // A time and a line number.
+        feed(mut v, mut a, "\x0718/12/2026 01:00\r")
+        assert here(a).starts_with("2026-12-18 01:00:00 ")
+        feed(mut v, mut a, "\x07150001\r")
+        assert here(a).contains(" line 150000 ")
+        // Only the lines with a text, and from one of them back to the file.
+        feed(mut v, mut a, "\x0cneedle\r")
+        assert a.ed.line_count() == 4
+        assert here(a).starts_with("      8  ")
+        feed(mut v, mut a, "\x1b[B\r")
+        assert here(a).contains(" line 50007 ")
+        feed(mut v, mut a, "x")
+        assert a.message == "Read only"
+    }
+}
+
+test "following a file as it grows" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let path = "$dir/blood-edit-follow-test.txt"
+        std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\n"))?
+        defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }
+        let doc = Document.open(path)?
+        let a = App.new(doc.text, path)
+        a.resize(100, 6)
+        let v = View.new(path, .None)
+        v.start(mut a)
+        assert !v.refresh(mut a, mut doc)
+        // Unsaved changes are never thrown away.
+        feed(mut v, mut a, "x\x14")
+        assert !a.following
+        feed(mut v, mut a, "\x1a\x14")
+        assert a.following
+        let _ = v.refresh(mut a, mut doc)
+        std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\nthree\nfour\nfive\nsix\nend"))?
+        assert v.refresh(mut a, mut doc)
+        assert here(a) == "end"
+        assert a.place == "following "
+        assert !v.refresh(mut a, mut doc)
+        feed(mut v, mut a, "x")
+        assert a.message == "Read only"
+        // Away from the end nothing moves.
+        feed(mut v, mut a, "\x1b[A")
+        std.sys.Fs.write(path, std.bytes.of_str("cut"))?
+        assert !v.refresh(mut a, mut doc)
+        assert here(a) == "six"
+        feed(mut v, mut a, "\x1b[B")
+        assert v.refresh(mut a, mut doc)
+        assert a.ed.text() == "cut"
+        // Editing again saves over what was last read.
+        feed(mut v, mut a, "\x14!")
+        assert a.ed.is_dirty()
+        assert a.place == ""
+        assert !doc.changed_outside()?
+        // Past the limit it becomes a big file.
+        feed(mut v, mut a, "\x1a\x14")
+        write_log(path)?
+        assert v.refresh(mut a, mut doc)
+        assert a.big
+        feed(mut v, mut a, "\x1b[A")
+        assert here(a).contains(" line 199999 ")
+    }
+}

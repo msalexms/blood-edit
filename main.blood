@@ -1,0 +1,158 @@
+/// `edit.exe <path>`: the terminal loop around [[edit.App]].
+namespace edit
+
+/// Alternate screen, no line wrapping, bracketed paste; and the way back.
+const ENTER_SCREEN: str = "\x1b[?1049h\x1b[?7l\x1b[?2004h"
+const LEAVE_SCREEN: str = "\x1b[0m\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l"
+/// How long a lone ESC waits for the rest of a sequence.
+const ESC_WAIT_MS: u32 = 50
+/// How often the size is checked while nothing is typed.
+const IDLE_MS: u32 = 100
+const FOLLOW_TURNS: u32 = 10
+
+fn say(s: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(s).view_of())?
+    } catch {
+        std.sys.IoError { .. } => {},
+    }
+}
+
+/// Saves, asking for a second Ctrl+S when the file changed on disk meanwhile.
+fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs } {
+    if !app.ed.is_dirty() && doc.disk.is_some() && !overwrite {
+        app.message = "No changes to save"
+        return
+    }
+    try {
+        if !overwrite && doc.changed_outside()? {
+            overwrite = true
+            app.message = "The file changed on disk. Press Ctrl+S again to overwrite it."
+            return
+        }
+        doc.save(app.ed.to_text())?
+        app.ed.mark_saved()
+        app.message = "Saved"
+    } catch {
+        Refused { why } => app.message = why.clone(),
+    }
+    overwrite = false
+}
+
+/// Applies `keys`; true when one of them quits.
+fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bool, keys: Vec<Key>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    for key in keys {
+        let action = app.handle(key)
+        if view.is_slow(app) {
+            app.message = "Searching the file..."
+            say(render(app))
+            app.message = ""
+        }
+        view.serve(mut app)
+        if action == .Save {
+            save(mut app, mut doc, mut overwrite)
+        } else {
+            // Only a Ctrl+S right after the warning overwrites.
+            overwrite = false
+        }
+        if action == .Quit {
+            return true
+        }
+    }
+    false
+}
+
+/// Runs until Ctrl+Q or the end of input. False when input ended with unsaved changes.
+fn run(console: Console, mut app: App, mut view: View, mut doc: Document) -> bool needs { std.sys.Fs, std.sys.Stdio, EditConsole } {
+    let decoder = Decoder.new()
+    let chunk = std.bytes.Bytes.new()
+    let high: u32 = 0
+    let overwrite = false
+    let idle: u32 = 0
+    let (cols, rows) = console.size()
+    app.resize(cols, rows)
+    say(render(app))
+    loop {
+        chunk.clear()
+        let open = true
+        if console.input_is_console {
+            let wait: u32 = if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }
+            open = console.read(wait, mut high, mut chunk)
+        } else {
+            try {
+                open = std.sys.Stdio.read_in(mut chunk)? > 0
+            } catch {
+                std.sys.IoError { .. } => open = false,
+            }
+        }
+        let redraw = false
+        // With nothing new, whatever is half typed is complete: a lone ESC is Escape.
+        let keys = if chunk.len() > 0 { decoder.feed(chunk.view_of()) } else { decoder.flush() }
+        if keys.len() > 0 {
+            if apply_keys(mut app, mut view, mut doc, mut overwrite, keys) {
+                return true
+            }
+            redraw = true
+        }
+        // About once a second while nothing is typed.
+        idle = if keys.len() > 0 { 0 } else { idle + 1 }
+        if app.following && idle % FOLLOW_TURNS == 0 && view.refresh(mut app, mut doc) {
+            redraw = true
+        }
+        if !open {
+            return !app.ed.is_dirty() && !view.hides_changes()
+        }
+        let (new_cols, new_rows) = console.size()
+        if new_cols != app.cols || new_rows != app.rows {
+            app.resize(new_cols, new_rows)
+            redraw = true
+        }
+        if redraw {
+            say(render(app))
+        }
+    }
+}
+
+fn complain(s: str) needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("edit: ")
+    let _ = push_safe(mut out, s, 4096)
+    std.sys.Stdio.eprintln(std.text.from_utf8_lossy(out.view_of()))
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    provide { EditConsole } { edit_file() }
+}
+
+fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, EditConsole } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        complain("usage: edit <path>")
+        return 1
+    }
+    let size = big_size(args[0])
+    let doc: Document = if size is .Some(_) { Document.view_only(args[0]) } else { try {
+        Document.open(args[0])?
+    } catch {
+        Refused { why } => {
+            complain(why)
+            return 1
+        },
+    } }
+    let app = App.new(doc.text, doc.path)
+    let view = View.new(args[0], size)
+    view.start(mut app)
+    if has_mixed_endings(doc.text) {
+        app.message = "Mixed line endings: saving writes CRLF everywhere"
+    }
+    let console = Console.enter()
+    say(ENTER_SCREEN)
+    let clean = run(console, mut app, mut view, mut doc)
+    say(LEAVE_SCREEN)
+    console.leave()
+    if !clean {
+        complain("input ended with unsaved changes; the file was not written")
+        return 2
+    }
+    0
+}

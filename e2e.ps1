@@ -1,0 +1,109 @@
+# End-to-end check: builds edit.exe, drives it with key bytes on stdin and compares the
+# saved files byte for byte.   powershell -ExecutionPolicy Bypass -File e2e.ps1
+# -Blood is the command that runs the compiler; -NoBuild uses the edit.exe already there.
+param([string]$Blood = 'blood', [switch]$NoBuild)
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+if (-not $NoBuild) {
+    & $Blood build edit.main -o edit.exe
+    if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+}
+$exe = Join-Path $PSScriptRoot 'edit.exe'
+$dir = Join-Path $env:TEMP ("blood-edit-e2e-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $dir | Out-Null
+$utf8 = New-Object Text.UTF8Encoding($false)
+$script:failed = 0
+
+function Invoke-Edit([string]$path, [byte[]]$keys) {
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.Arguments = '"' + $path + '"'
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = $utf8
+    $p = [Diagnostics.Process]::Start($info)
+    $out = $p.StandardOutput.ReadToEndAsync()
+    $err = $p.StandardError.ReadToEndAsync()
+    try {
+        $p.StandardInput.BaseStream.Write($keys, 0, $keys.Length)
+        $p.StandardInput.Close()
+    } catch [IO.IOException] { }  # the editor may exit before reading everything
+    if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "edit.exe hung on $path" }
+    @{ Code = $p.ExitCode; Out = $out.Result; Err = $err.Result.Trim() }
+}
+
+function Confirm-Case([string]$name, [bool]$ok, [string]$detail = '') {
+    if ($ok) { "ok   $name" } else { "FAIL $name $detail"; $script:failed++ }
+}
+
+# Key text with \e for ESC and ^X for Ctrl+X.
+function ConvertTo-Keys([string]$s) {
+    $s = $s.Replace('\e', [string][char]27).Replace('\r', "`r").Replace('\n', "`n")
+    $s = [regex]::Replace($s, '\^([A-Z])', { param($m) [string][char]([int][char]$m.Groups[1].Value - 64) })
+    , $utf8.GetBytes($s)
+}
+
+function Test-Edit([string]$name, $before, [string]$keys, $after, [int]$code = 0, [string]$ext = '.txt') {
+    $path = Join-Path $dir (($name -replace '\W', '-') + $ext)
+    if ($null -ne $before) { [IO.File]::WriteAllBytes($path, $before) }
+    $r = Invoke-Edit $path (ConvertTo-Keys $keys)
+    $got = if (Test-Path $path) { [IO.File]::ReadAllBytes($path) } else { $null }
+    $same = [Convert]::ToBase64String([byte[]]@($got)) -eq [Convert]::ToBase64String([byte[]]@($after))
+    Confirm-Case $name ($same -and $r.Code -eq $code) "(exit $($r.Code); got '$(if ($got) { $utf8.GetString($got) })'; $($r.Err))"
+    $script:last = $r
+}
+
+try {
+    Test-Edit 'type and save CRLF' $utf8.GetBytes("one`r`ntwo`r`n") 'zero\r^S^Q' $utf8.GetBytes("zero`r`none`r`ntwo`r`n")
+    Test-Edit 'LF stays LF' $utf8.GetBytes("a`nb`n") '\e[F!^S^Q' $utf8.GetBytes("a!`nb`n")
+    Test-Edit 'new file, UTF-8' $null "h$([char]0xF1) $([char]0x6F22)^S^Q" $utf8.GetBytes("h$([char]0xF1) $([char]0x6F22)")
+    Test-Edit 'bracketed paste' $utf8.GetBytes('') '\e[200~x\r\ny\e[201~^S^Q' $utf8.GetBytes("x`ny")
+    Test-Edit 'find, replace all, goto, duplicate' $utf8.GetBytes("aa`nbb aa`n") '^Haa\rcc\ra^G2\r^D^S^Q' $utf8.GetBytes("cc`nbb cc`nbb cc`n")
+    Test-Edit 'quit refuses once, then discards' $utf8.GetBytes('keep') 'x^Q^Q' $utf8.GetBytes('keep')
+    Test-Edit 'end of input discards' $utf8.GetBytes('keep') 'x' $utf8.GetBytes('keep') 2
+    $bad = [byte[]](0x61, 0xFF, 0x0A)
+    Test-Edit 'invalid UTF-8 refused' $bad 'x^S^Q' $bad 1
+    $big = New-Object byte[] (10MB + 1)
+    Test-Edit 'over 10 MB is only looked at' $big 'x^S^Q' $big 0
+    $log = [Text.StringBuilder]::new()
+    for ($i = 0; $i -lt 200000; $i++) { [void]$log.Append("line $i some padding to make the file big enough to need a window`n") }
+    $log = $utf8.GetBytes($log.ToString())
+    Test-Edit 'a big file is filtered and left alone' $log '^Lline 777 some | line 150123 some\r' $log
+    Confirm-Case 'the filter reads the whole file' ($script:last.Out.Contains('    778  line 777 some') -and $script:last.Out.Contains(' 150124  line 150123 some'))
+
+    $nasty = [byte[]](0x61, 0x1B, 0x5D, 0x30, 0x3B, 0x50, 0x57, 0x4E, 0x07, 0x62, 0x0A)
+    Test-Edit 'escapes in a file stay inert' $nasty '^Q' $nasty
+    Confirm-Case 'no raw escape on screen' (-not $script:last.Out.Contains("$([char]27)]") -and -not $script:last.Out.Contains([string][char]7) -and $script:last.Out.Contains('PWN'))
+
+    Confirm-Case 'plain text is not coloured' (-not ($script:last.Out -match "$([char]27)\[(3[0-79]|9[0-7])m"))
+
+    $e = [string][char]27
+    Test-Edit 'code is coloured and saved unchanged' $utf8.GetBytes("fn a() {`n    `"s`" // c`n}`n") '^S^Q' $utf8.GetBytes("fn a() {`n    `"s`" // c`n}`n") 0 '.rs'
+    $out = $script:last.Out
+    Confirm-Case 'keyword, string and comment colours' ($out.Contains("$e[35mfn$e[39m") -and $out.Contains("$e[32m`"s`"$e[39m") -and $out.Contains("$e[90m// c$e[39m"))
+    Test-Edit 'typing a comment opener recolours below' $utf8.GetBytes("`nfn a() {}`n") '/*^S' $utf8.GetBytes("/*`nfn a() {}`n") 0 '.rs'
+    Confirm-Case 'line below turns into comment' ($script:last.Out.Contains("$e[90mfn a() {}$e[39m"))
+    Test-Edit 'Blood files are coloured' $utf8.GetBytes("pub fn a() {}`n") '^Q' $utf8.GetBytes("pub fn a() {}`n") 0 '.blood'
+    Confirm-Case 'Blood keywords' ($script:last.Out.Contains("$e[35mpub$e[39m"))
+
+    $code = [byte[]](0x2F, 0x2F, 0x20, 0x1B, 0x5D, 0x30, 0x3B, 0x50, 0x57, 0x4E, 0x07, 0x0A, 0x22, 0x1B, 0x5B, 0x32, 0x4A, 0x22, 0x0A)
+    Test-Edit 'escapes in coloured code stay inert' $code '^Q' $code 0 '.rs'
+    $out = $script:last.Out
+    Confirm-Case 'no raw escape in coloured code' (-not $out.Contains("$e]") -and -not $out.Contains("$e[2J") -and -not $out.Contains([string][char]7) -and $out.Contains('PWN'))
+
+    $ro = Join-Path $dir 'ro.txt'
+    [IO.File]::WriteAllText($ro, 'locked')
+    Set-ItemProperty $ro IsReadOnly $true
+    $r = Invoke-Edit $ro (ConvertTo-Keys 'x^S')
+    Confirm-Case 'read-only file is not replaced' ([IO.File]::ReadAllText($ro) -eq 'locked' -and $r.Out.Contains('cannot save') -and $r.Code -eq 2)
+    Set-ItemProperty $ro IsReadOnly $false
+
+    $leftovers = @(Get-ChildItem $dir -File | Where-Object { $_.Extension -notin '.txt', '.rs', '.blood' })
+    Confirm-Case 'no temporary files left' ($leftovers.Count -eq 0) ($leftovers.Name -join ' ')
+} finally {
+    Remove-Item -Recurse -Force $dir
+}
+if ($script:failed) { "e2e: $script:failed failed"; exit 1 }
+'e2e: all passed'

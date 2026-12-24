@@ -1,0 +1,114 @@
+namespace edit
+
+fn put(path: str, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(data)
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move bytes))?
+}
+
+fn open_refused(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = Document.open(path)?
+        ""
+    } catch {
+        Refused { why } => why.clone(),
+    }
+}
+
+fn check_round_trips(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Refused } {
+    let path = "$dir/a.txt"
+    put(path, std.bytes.of_str("﻿one\r\ntwo\r\n").view_of())?
+    let doc = Document.open(path)?
+    assert doc.text == "one\r\ntwo\r\n"
+    let a = App.new(doc.text, path)
+    a.ed.insert("x")
+    doc.save(a.ed.to_text())?
+    assert std.sys.Fs.read(path)?.view_of() == std.bytes.of_str("﻿xone\r\ntwo\r\n").view_of()
+    assert !doc.changed_outside()?
+    put(path, std.bytes.of_str("other").view_of())?
+    assert doc.changed_outside()?
+    assert std.sys.Fs.list(dir)?.len() == 1
+
+    let fresh = Document.open("$dir/new.txt")?
+    assert fresh.text == "" && fresh.disk.is_none() && !fresh.changed_outside()?
+    fresh.save("a\nb")?
+    assert std.sys.Fs.read(fresh.path)?.view_of() == std.bytes.of_str("a\nb").view_of()
+}
+
+fn check_refusals(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bad = std.bytes.Bytes.new()
+    bad.push_str("ab")
+    bad.push_byte(0xFF)
+    put("$dir/bad.bin", bad.view_of())?
+    assert open_refused("$dir/bad.bin").contains("not valid UTF-8")
+
+    let big = std.bytes.Bytes.new()
+    big.resize(MAX_FILE + 1, 'a')
+    put("$dir/big.txt", big.view_of())?
+    assert open_refused("$dir/big.txt").contains("larger than 10 MB")
+
+    assert open_refused(dir).contains("not a regular file")
+}
+
+fn check_overwrite(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Refused } {
+    let path = "$dir/c.txt"
+    put(path, std.bytes.of_str("mine").view_of())?
+    let doc = Document.open(path)?
+    let app = App.new(doc.text, path)
+    let overwrite = false
+    app.ed.insert("x")
+    put(path, std.bytes.of_str("theirs").view_of())?
+    save(mut app, mut doc, mut overwrite)
+    assert overwrite && app.message.contains("changed on disk") && app.ed.is_dirty()
+    assert std.sys.Fs.read(path)?.view_of() == std.bytes.of_str("theirs").view_of()
+    save(mut app, mut doc, mut overwrite)
+    assert !overwrite && app.message == "Saved" && !app.ed.is_dirty()
+    assert std.sys.Fs.read(path)?.view_of() == std.bytes.of_str("xmine").view_of()
+}
+
+test "a file changed on disk needs a second save to be overwritten" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-edit")?
+        let dir: str = tmp.path().clone()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        check_overwrite(dir)?
+    }
+}
+
+test "crlf, bom and new files round trip through a temporary file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-edit")?
+        let dir: str = tmp.path().clone()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        check_round_trips(dir)?
+    }
+}
+
+test "invalid, oversized and non-file paths are refused" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-edit")?
+        let dir: str = tmp.path().clone()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        check_refusals(dir)?
+    }
+}
+
+test "mixed line endings are noticed" {
+    assert has_mixed_endings("a\r\nb\n")
+    assert !has_mixed_endings("a\r\nb\r\n")
+    assert !has_mixed_endings("a\nb\r")
+}
+
+test "console key records become utf-8" {
+    let out = std.bytes.Bytes.new()
+    let high: u32 = 0
+    let units: [u32] = [0x61, 0xF1, 0x6F22, 0xD83D, 0xDE00]
+    for u in units {
+        push_record(InputRecord { event_type: 1, pad: 0, d0: 1, d1: 1, d2: u << 16, d3: 0 }, mut high, mut out)
+    }
+    // A release, a resize event and a modifier alone add nothing.
+    push_record(InputRecord { event_type: 1, pad: 0, d0: 0, d1: 1, d2: 0x61 << 16, d3: 0 }, mut high, mut out)
+    push_record(InputRecord { event_type: 4, pad: 0, d0: 1, d1: 1, d2: 0x61 << 16, d3: 0 }, mut high, mut out)
+    push_record(InputRecord { event_type: 1, pad: 0, d0: 1, d1: 1, d2: 0, d3: 0 }, mut high, mut out)
+    assert out.view_of() == std.bytes.of_str("añ漢😀").view_of()
+}

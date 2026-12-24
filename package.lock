@@ -1,0 +1,36 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "editor"
+      url: "https://github.com/msalexms/blood-editor"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "2a62ffec8d72d9e35e3312140712b98039b858c3"
+      hash: "blake3:276e59589435de6c73ed740a9493b55c9485ff3a9977c58e7980a29f9c078263"
+    }
+    LockedDep {
+      name: "filesearch"
+      url: "https://github.com/msalexms/blood-filesearch"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "708bcf848bff68fa2b3ac3cee353e54574ff5dff"
+      hash: "blake3:97828aecb71389d164c317ad1643b4f8a51aa24a0b14d01a2ecde1b6536a8d59"
+    }
+    LockedDep {
+      name: "highlight"
+      url: "https://github.com/msalexms/blood-highlight"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "7288fa7c8c92f289a880c5cbdf1b453270e70f05"
+      hash: "blake3:337ef9f131b19e20ac33d970d013af0a7427be90ae351ca5752488d491843f6a"
+    }
+    LockedDep {
+      name: "logtime"
+      url: "https://github.com/msalexms/blood-logtime"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "60383bf8fc338dbbb130962b170c6d46a994a786"
+      hash: "blake3:269b081392d040fb8626751526d1adb8f81d313840b3cead5784d4e60eea30c1"
+    }
+  ]
+}

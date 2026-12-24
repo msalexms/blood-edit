@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.5.0
+
+- Ctrl+T follows a file as it grows.
+
+## 0.4.0
+
+- Files over 10 MB open read-only, through a window that follows the cursor.
+- Ctrl+L lists the lines with a text, with [blood-filesearch](https://github.com/msalexms/blood-filesearch) 0.1.0.
+
+## 0.3.0
+
+- Ctrl+G also takes a time and goes to the first log line at or after it, with [blood-logtime](https://github.com/msalexms/blood-logtime) 0.1.0.
+
+## 0.2.2
+
+- The status row keeps the end of a long path, so the file name stays visible.
+
+## 0.2.1
+
+- blood-editor 0.1.1: fast search and movement.
+
+## 0.2.0
+
+- Syntax highlighting in the terminal's 16 colours, with [blood-highlight](https://github.com/msalexms/blood-highlight) 0.1.0.
+
+## 0.1.0
+
+First version.

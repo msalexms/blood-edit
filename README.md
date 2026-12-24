@@ -1,0 +1,83 @@
+# blood-edit
+
+**A full-screen terminal text editor for Windows, written in Blood.** Run it in a terminal tab:
+
+```sh
+edit.exe <path>
+```
+
+A path with nothing there opens an empty document that is created on the first save.
+
+Requires Blood 0.0.19 and Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), and log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch); this package is the terminal front end.
+
+## Build
+
+```sh
+blood pkg lock
+blood build edit.main -o edit.exe
+```
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| Ctrl+S | Save |
+| Ctrl+Q | Quit; with unsaved changes, press it twice |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+F | Find (ASCII case ignored). Enter or Down: next; Up: previous; Esc: close |
+| Ctrl+H | Replace (case-sensitive): `y` or Enter replaces, `n` skips, `a` replaces all, Esc stops |
+| Ctrl+G | Go to a line, or to a time in a log (`06:55`, `17/12/2026 06:55:30`) |
+| Ctrl+L | List only the lines with a text (`ERROR \| WARN` for either). Enter goes to the line, Esc goes back |
+| Ctrl+T | Follow the file: what is added shows by itself while the cursor is on the last line. Read-only until Ctrl+T again |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste with the editor's own clipboard; without a selection, the whole line |
+| Ctrl+A | Select all |
+| Ctrl+D | Duplicate the selected lines |
+| Tab, Shift+Tab | Indent, outdent |
+| Arrows, Home, End, PgUp, PgDn | Move; with Shift, select |
+| Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Word and document movement |
+| Delete, Ctrl+Delete | Delete a character or a word forward |
+
+Text pasted by the terminal itself (bracketed paste) is inserted as it is, without auto-indent. Many terminals keep Ctrl+V for that, so the editor's clipboard may not be reachable with it. Ctrl+Backspace sends the same byte as Ctrl+H, so it opens Replace.
+
+## Colours
+
+Code is highlighted according to the file name, or else its first lines; `.txt`, `.text`, `.csv` and `.tsv` stay plain. Only the terminal's own 16 colours are used, so they follow its theme. Selected text is shown reversed and without colour. Multi-line comments and strings are followed from the top of the file; an edit recomputes only from the changed line to the bottom of the screen.
+
+## Files
+
+- Files of at most 10 MB are edited, and must be UTF-8: any other encoding is refused and left untouched.
+- A bigger file opens read-only at its end. 1 MB of it is in memory at a time, and the window follows the cursor. Finding, going to a line or time and listing lines read the whole file; the editor does not answer meanwhile (about 4 seconds per GB here).
+- A save writes a temporary file beside the target and renames it over it. A symbolic link is followed.
+- CRLF and LF are kept, as is a byte order mark. A file that mixes both is warned about, and saving writes CRLF everywhere.
+- A read-only file is not replaced.
+- If the file changed on disk since it was read, the first Ctrl+S only warns.
+- A file that indents with tabs gets tabs; otherwise four spaces.
+- Control characters, escape sequences and bidirectional overrides in a file are shown as `^X` or `�`, never sent to the terminal.
+
+## Input that is not a console
+
+When stdin is not a console, the console-mode calls are skipped and the bytes are read as typed keys, on an 80 by 24 screen when stdout is not a console either. At the end of input the editor exits, with status 2 if there are unsaved changes. Exit status 1 means the file was refused or the arguments were wrong.
+
+## Limits
+
+- A list of lines stops at 10,000. Following looks at the file size about once a second, so a change that keeps the size is not seen.
+- One file, one cursor, no mouse, no line wrapping (long lines scroll sideways).
+- Tabs are 4 columns wide.
+- Widths are per character, not per grapheme cluster: emoji joined with skin tones or zero-width joiners may put the cursor off on their line. Zero-width joiners are shown as `�`.
+- Highlighting is a line scanner, not a parser, so it is approximate. Lines over 20,000 bytes are shown without colours. The language is picked when the file is opened.
+- There is no recovery file: closing the terminal loses unsaved changes, and a crash can leave the console in raw mode.
+- A save replaces the file, so its custom permissions and alternate data streams are not carried over.
+- Each key works on a copy of the text: near the 10 MB limit a key takes tens of milliseconds.
+
+## Develop
+
+```sh
+blood test
+powershell -ExecutionPolicy Bypass -File e2e.ps1
+```
+
+`e2e.ps1` builds `edit.exe`, drives it through stdin against files under `%TEMP%` and compares the saved bytes. `-Blood` names the compiler command and `-NoBuild` reuses the built program.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

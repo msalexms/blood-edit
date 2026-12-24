@@ -1,0 +1,99 @@
+/// Colouring: the language of the file and, per line, what it inherits from the lines above.
+namespace edit
+
+/// The terminal's default foreground.
+pub const NO_COLOUR: u8 = 39
+
+/// Lines longer than this are shown without colours.
+pub const MAX_COLOURED_LINE: u64 = 20000
+
+/// The SGR foreground code, from the terminal's own 16 colours.
+pub fn colour_of(kind: highlight.Kind) -> u8 {
+    match kind {
+        .Text => NO_COLOUR,
+        .Punct => NO_COLOUR,
+        .Comment => 90,
+        .String => 32,
+        .Number => 33,
+        .Heading => 33,
+        .Warn => 33,
+        .Keyword => 35,
+        .Func => 34,
+        .Key => 34,
+        .Type => 36,
+        .Error => 31,
+        .Ok => 32,
+    }
+}
+
+/// Where a line starts and the highlighting state before it.
+@derive(Copy)
+pub struct LineMark {
+    start: u64
+    state: highlight.State
+}
+
+/// The language and the states computed so far. `marks[i]` belongs to line `i`; an edit
+/// drops the marks after the line it changes, so only those are computed again.
+pub struct Syntax {
+    lang: highlight.Lang
+    /// The text the marks were computed from.
+    seen: str
+    marks: Vec<LineMark>
+}
+
+pub fn Syntax.new(name: str, source: str) -> Syntax {
+    Syntax { lang: highlight.detect(name, source), seen: "", marks: [] }
+}
+
+/// Makes the states of the lines up to `last` current for `text`.
+pub fn Syntax.sync(mut s: Syntax, text: str, last: u64) {
+    if !s.lang.is_stateful() {
+        return
+    }
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    if text != s.seen {
+        let old = std.bytes.of_str(s.seen)
+        let changed = common_prefix(old.view_of(), b)
+        // A line that starts at or before the change depends only on what stayed the same.
+        while s.marks.len() > 0 && s.marks[s.marks.len() - 1].start > changed {
+            let _ = s.marks.try_pop()
+        }
+        s.seen = text.clone()
+    }
+    if s.marks.is_empty() {
+        s.marks.push(LineMark { start: 0, state: highlight.State.start() })
+    }
+    while s.marks.len() <= last {
+        let mark = s.marks[s.marks.len() - 1]
+        let end = line_end(b, mark.start)
+        if end >= b.len {
+            break
+        }
+        let state = highlight.advance(s.lang, text[mark.start..end], mark.state)
+        s.marks.push(LineMark { start: end + 1, state })
+    }
+}
+
+/// The spans of line `line`, whose text is `text`; empty for a line too long to colour.
+pub fn Syntax.spans(s: Syntax, line: u64, text: str) -> Vec<highlight.Span> {
+    if text.len() > MAX_COLOURED_LINE {
+        return []
+    }
+    let state = if line < s.marks.len() { s.marks[line].state } else { highlight.State.start() }
+    let (spans, _) = highlight.line(s.lang, text, state)
+    spans
+}
+
+fn common_prefix(a: [u8], b: [u8]) -> u64 {
+    let n = std.num.min(a.len, b.len)
+    let i: u64 = 0
+    while i + 256 <= n && a[i..i + 256] == b[i..i + 256] {
+        i += 256
+    }
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}

@@ -1,0 +1,316 @@
+/// Files too big to edit, seen through a window, and the lists of filtered lines.
+namespace edit
+
+/// How much of a big file is on hand.
+const WINDOW: u64 = 1048576
+/// Filtered lines kept.
+const MAX_HITS: u64 = 10000
+
+pub struct View {
+    path: str
+    /// The big file, or `None` when the whole text is in the editor.
+    big: Option<Big>
+    /// The file's view while the filtered lines are shown.
+    under: Option<App>
+    /// The file's size when it was last read to follow it.
+    size: u64
+}
+
+struct Big {
+    total: u64
+    /// The window is `start..end` of the file.
+    start: u64
+    end: u64
+    /// Where each line of the window starts in the file.
+    lines: Vec<u64>
+}
+
+pub fn View.new(path: str, size: Option<u64>) -> View {
+    let big: Option<Big> = match size {
+        .Some(total) => .Some(Big { total, start: 0, end: 0, lines: Vec.new<u64>() }),
+        .None => .None,
+    }
+    View { path: path.clone(), big: move big, under: .None, size: 0 }
+}
+
+/// Shows the end of a big file: in a log, the newest.
+pub fn View.start(mut v: View, mut app: App) needs { std.sys.Fs } {
+    if v.big is .Some(b) {
+        app.big = true
+        app.read_only = true
+        app.numbered = false
+        v.load(mut app, b.total, app.text_rows())
+        v.tell_place(mut app)
+    }
+}
+
+/// Whether what `app` wants means reading a big file through.
+pub fn View.is_slow(v: View, app: App) -> bool {
+    v.big is .Some(_) && (app.want is .Find(_) || app.want is .Goto(_) || app.want is .Filter(_))
+}
+
+/// Whether a list of lines covers a text with unsaved changes.
+pub fn View.hides_changes(v: View) -> bool {
+    match v.under {
+        .Some(base) => base.ed.is_dirty(),
+        .None => false,
+    }
+}
+
+/// Does what the last key asked for.
+pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
+    let want = std.mem.replace(mut app.want, Want.Nothing)
+    match want {
+        .Nothing => v.follow_cursor(mut app),
+        .Filter(query) => v.filter(mut app, query),
+        .Back => v.back(mut app),
+        .Jump(at) => {
+            v.back(mut app)
+            if v.big is .Some(_) {
+                v.load(mut app, at, app.text_rows() / 2)
+            } else {
+                app.ed.set_cursor(at)
+                app.goal = .None
+                app.scroll_to_cursor()
+            }
+        },
+        .Edge(end) => {
+            if v.big is .Some(b) {
+                v.load(mut app, if end { b.total } else { 0 }, if end { app.text_rows() } else { 0 })
+            }
+        },
+        .Find(forward) => v.find(mut app, forward),
+        .Goto(text) => v.goto(mut app, text),
+        .Follow => v.follow(mut app),
+    }
+    v.tell_place(mut app)
+}
+
+fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
+    if app.following {
+        app.following = false
+        app.read_only = v.big is .Some(_)
+        app.place = ""
+        app.message = "No longer following the file"
+    } else if app.ed.is_dirty() {
+        app.message = "Save your changes first to follow the file"
+    } else {
+        app.following = true
+        app.read_only = true
+        v.size = 0
+        if v.big is .Some(b) {
+            v.load(mut app, b.total, app.text_rows())
+        } else {
+            app.ed.set_cursor(app.ed.text().len())
+            app.scroll_to_cursor()
+        }
+        app.message = "Following the file: Ctrl+T stops"
+    }
+}
+
+/// Shows what was added to a followed file; whether anything changed. With the cursor away
+/// from the last line nothing moves, so that it can be read.
+pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs } {
+    if !app.following || v.under.is_some() || !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() {
+        return false
+    }
+    let text = app.ed.text()
+    if line_end(std.bytes.of_str(text).view_of(), app.ed.cursor()) < text.len() {
+        return false
+    }
+    let size = size_of(v.path)
+    if size == v.size || size == 0 {
+        return false
+    }
+    if v.big is .None && size <= MAX_FILE {
+        // Half a character may have been written: it is read again next time.
+        let fresh: Document = try { Document.open(v.path)? } catch { _ => return false }
+        doc = move fresh
+        app.show(doc.text, 0, 0)
+        app.ed.set_cursor(app.ed.text().len())
+        app.scroll_to_cursor()
+    } else {
+        v.big = .Some(Big { total: size, start: 0, end: 0, lines: Vec.new<u64>() })
+        app.big = true
+        app.numbered = false
+        v.load(mut app, size, app.text_rows())
+    }
+    v.size = size
+    v.tell_place(mut app)
+    true
+}
+
+fn View.back(mut v: View, mut app: App) {
+    let base = std.mem.replace(mut v.under, Option<App>.None)
+    if move base is .Some(old) {
+        let (cols, rows) = (app.cols, app.rows)
+        app = move old
+        app.resize(cols, rows)
+    }
+}
+
+fn View.filter(mut v: View, mut app: App, query: str) needs { std.sys.Fs } {
+    let f = filesearch.Filter.new(query, true, MAX_HITS)
+    if v.big is .Some(b) {
+        let at: u64 = 0
+        while at < b.total && !f.capped {
+            let piece = read_piece(v.path, at, filesearch.CHUNK)
+            if piece.is_empty() {
+                break
+            }
+            f.push(piece.view_of())
+            at += piece.len()
+        }
+    } else {
+        f.push(std.bytes.of_str(app.ed.text()).view_of())
+    }
+    f.finish()
+    if f.hits.is_empty() {
+        app.message = "No lines contain $query"
+        return
+    }
+    let list = App.results(f, query, app)
+    v.under = .Some(std.mem.replace(mut app, move list))
+}
+
+fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs } {
+    let .Some(b) = v.big else { return }
+    let path = v.path.clone()
+    let hit = filesearch.find(b.total, if forward { b.end } else { b.start }, app.query, true, forward) { at, len => read_piece(path, at, len) }
+    if hit is .Some(at) {
+        v.load(mut app, at, app.text_rows() / 2)
+        let from = app.ed.cursor()
+        app.ed.select(from, from + app.query.len())
+    } else {
+        app.message = "No match"
+    }
+}
+
+/// Goes to a line number or to a time.
+fn View.goto(mut v: View, mut app: App, text: str) needs { std.sys.Fs } {
+    let .Some(b) = v.big else { return }
+    let path = v.path.clone()
+    let total = b.total
+    if text.contains(":") {
+        let day = logtime.first_time(read_piece(path, 0, 65536).view_of())
+        let .Some(target) = logtime.parse_target(text, day) else {
+            app.message = GOTO_HELP
+            return
+        }
+        let at = logtime.seek(total, target) { from, len => read_piece(path, from, len) }
+        v.load(mut app, at, 0)
+        if at + 1 >= total {
+            app.message = "Nothing at or after that time in this file"
+        }
+        return
+    }
+    let line: u64 = try { std.num.parse_u64(text.trim())? } catch {
+        _ => {
+            app.message = GOTO_HELP
+            return
+        },
+    }
+    v.load(mut app, start_of_line(path, total, line), 0)
+}
+
+/// Where 1-based `line` starts in the file, or the end of the file.
+fn start_of_line(path: str, total: u64, line: u64) -> u64 needs { std.sys.Fs } {
+    let left: u64 = if line > 0 { line - 1 } else { 0 }
+    let at: u64 = 0
+    while left > 0 && at < total {
+        let piece = read_piece(path, at, filesearch.CHUNK)
+        if piece.is_empty() {
+            return total
+        }
+        let n = std.bytes.count_byte(piece.view_of(), '\n')
+        if n < left {
+            left -= n
+            at += piece.len()
+            continue
+        }
+        let p: u64 = 0
+        while left > 0 {
+            p = std.bytes.find_byte(piece.view_of(), p, piece.len(), '\n') + 1
+            left -= 1
+        }
+        return at + p
+    }
+    std.num.min(at, total)
+}
+
+/// Moves the window when the cursor gets near its edge.
+fn View.follow_cursor(mut v: View, mut app: App) needs { std.sys.Fs } {
+    if !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() || v.under.is_some() {
+        return
+    }
+    let .Some(b) = v.big else { return }
+    let line = line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor())
+    let near = app.text_rows() * 2
+    let past = b.end < b.total && line + near >= b.lines.len()
+    let before = b.start > 0 && line < near
+    if (past || before) && line < b.lines.len() {
+        let at = b.lines[line]
+        let goal = app.goal
+        v.load(mut app, at, if line > app.top { line - app.top } else { 0 })
+        app.goal = goal
+    }
+}
+
+/// Puts in `app` the part of the file around offset `at`, with the cursor there.
+fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } {
+    // A log grows, or is cut, while it is looked at.
+    let total = big_size(v.path) ?? (if v.big is .Some(b) { b.total } else { 0 })
+    let at = std.num.min(at, total)
+    let from: u64 = if at > WINDOW / 2 { at - WINDOW / 2 } else { 0 }
+    let raw = read_piece(v.path, from, WINDOW)
+    let bytes = raw.view_of()
+    let here = std.num.min(at - from, bytes.len())
+    // Whole lines, unless one is longer than the window.
+    let first: u64 = 0
+    if from > 0 {
+        let p = std.bytes.find_byte(bytes, 0, here, '\n')
+        first = if p < here { p + 1 } else { 0 }
+    }
+    let last = bytes.len()
+    if from + last < total {
+        if std.bytes.rfind_byte(bytes, '\n') is .Some(p) && p >= here {
+            last = p + 1
+        }
+    }
+    let lines: Vec<u64> = [from + first]
+    let line: u64 = 0
+    let p = first
+    loop {
+        let end = std.bytes.find_byte(bytes, p, last, '\n')
+        if end >= last {
+            break
+        }
+        p = end + 1
+        lines.push(from + p)
+        if p <= here {
+            line = lines.len() - 1
+        }
+    }
+    let text = std.text.from_utf8_lossy(bytes[first..last])
+    app.show(text, 0, 0)
+    // Bytes that are not UTF-8 and line breaks take another length in the editor.
+    let before = std.text.from_utf8_lossy(bytes[lines[line] - from..here])
+    let cursor = offset_of_line(std.bytes.of_str(app.ed.text()).view_of(), line) + before.len()
+    app.show(text, cursor, row)
+    v.big = .Some(Big { total, start: from + first, end: from + last, lines })
+}
+
+/// The status of a big file: how far the cursor is.
+fn View.tell_place(v: View, mut app: App) {
+    if v.under.is_some() {
+        return
+    }
+    let live: str = if app.following { "following" } else { "read only" }
+    let .Some(b) = v.big else {
+        app.place = if app.following { "following " } else { "" }
+        return
+    }
+    let line = line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor())
+    let at = if line < b.lines.len() { b.lines[line] } else { b.end }
+    app.place = "${at * 100 / std.num.max(b.total, 1)}% of ${b.total / 1048576} MB  $live "
+}

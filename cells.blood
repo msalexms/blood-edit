@@ -1,0 +1,181 @@
+/// How text is shown: the width of each character, and a safe stand-in for every character
+/// that must not reach the terminal. Positions are byte offsets on character boundaries.
+namespace edit
+
+pub const TAB_WIDTH: u64 = 4
+
+const PLAIN: u8 = 0
+const TAB: u8 = 1
+const CARET: u8 = 2
+const HIDDEN: u8 = 3
+const SKIPPED: u8 = 4
+
+/// One character as shown: `len` bytes of text taking `width` columns.
+@derive(Copy)
+pub struct Cell {
+    len: u64
+    width: u64
+    kind: u8
+    code: u32
+}
+
+/// The character at `at` when it starts in display column `col`.
+pub fn cell_at(s: str, at: u64, col: u64) -> Cell {
+    let d = std.text.decode_char(s, at)
+    let code: u32 = d.c
+    let len = d.len
+    if code == 9 {
+        return Cell { len, width: TAB_WIDTH - col % TAB_WIDTH, kind: TAB, code }
+    }
+    if code < 32 || code == 127 {
+        return Cell { len, width: 2, kind: CARET, code }
+    }
+    // Emoji and text presentation selectors are dropped: terminals disagree on their width.
+    if code == 0xFE0E || code == 0xFE0F {
+        return Cell { len, width: 0, kind: SKIPPED, code }
+    }
+    if is_unsafe_code(code) {
+        return Cell { len, width: 1, kind: HIDDEN, code }
+    }
+    let width = std.text.char_width(d.c)
+    if width == 0 && col == 0 {
+        return Cell { len, width: 1, kind: HIDDEN, code }
+    }
+    Cell { len, width, kind: PLAIN, code }
+}
+
+/// C1 controls, invisible formatting and bidirectional overrides.
+fn is_unsafe_code(c: u32) -> bool {
+    (c >= 128 && c < 160) || c == 0xAD || c == 0x061C || (c >= 0x200B && c <= 0x200F)
+        || (c >= 0x2028 && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF
+        || (c >= 0xFFF9 && c <= 0xFFFB)
+}
+
+/// Appends the visible part of a cell: `skip` columns are cut from its left and at most `room`
+/// columns are written. A character cut in two shows as blanks.
+pub fn push_cell(mut out: std.bytes.Bytes, s: str, at: u64, c: Cell, skip: u64, room: u64) {
+    if c.width == 0 {
+        if c.kind == PLAIN && skip == 0 {
+            out.push_str(s[at..at + c.len])
+        }
+        return
+    }
+    if skip >= c.width || room == 0 {
+        return
+    }
+    let shown = std.num.min(c.width - skip, room)
+    if c.kind == TAB {
+        push_spaces(mut out, shown)
+    } else if c.kind == CARET {
+        let low: u8 = if c.code == 127 { '?' } else { c.code.to_u8() + 64u8 }
+        out.push_str("\x1b[2m")
+        if skip == 0 {
+            out.push_byte('^')
+        }
+        if skip + shown == 2 {
+            out.push_byte(low)
+        }
+        out.push_str("\x1b[22m")
+    } else if shown < c.width {
+        push_spaces(mut out, shown)
+    } else if c.kind == HIDDEN {
+        out.push_str("�")
+    } else {
+        out.push_str(s[at..at + c.len])
+    }
+}
+
+pub fn push_spaces(mut out: std.bytes.Bytes, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        out.push_byte(' ')
+        i += 1
+    }
+}
+
+/// Appends `s` cut to `room` columns, made safe, and returns the columns used.
+pub fn push_safe(mut out: std.bytes.Bytes, s: str, room: u64) -> u64 {
+    let at: u64 = 0
+    let col: u64 = 0
+    while at < s.len() {
+        let c = cell_at(s, at, col)
+        if col + c.width > room {
+            break
+        }
+        push_cell(mut out, s, at, c, 0, c.width)
+        col += c.width
+        at += c.len
+    }
+    col
+}
+
+/// The display column of byte `at` in the line starting at `from`.
+pub fn column_of(s: str, from: u64, at: u64) -> u64 {
+    let i = from
+    let col: u64 = 0
+    while i < at {
+        let c = cell_at(s, i, col)
+        col += c.width
+        i += c.len
+    }
+    col
+}
+
+/// The position in the line `from..to` whose display column is closest to `goal` from the left.
+pub fn offset_at_column(s: str, from: u64, to: u64, goal: u64) -> u64 {
+    let i = from
+    let col: u64 = 0
+    while i < to {
+        let c = cell_at(s, i, col)
+        if col + c.width > goal {
+            break
+        }
+        col += c.width
+        i += c.len
+    }
+    i
+}
+
+pub fn line_start(b: [u8], at: u64) -> u64 {
+    let i = at
+    while i > 0 && b[i - 1] != '\n' {
+        i -= 1
+    }
+    i
+}
+
+pub fn line_end(b: [u8], at: u64) -> u64 {
+    let i = at
+    while i < b.len && b[i] != '\n' {
+        i += 1
+    }
+    i
+}
+
+/// The start of 0-based `line`, clamped to the last one.
+pub fn offset_of_line(b: [u8], line: u64) -> u64 {
+    let start: u64 = 0
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < b.len && n < line {
+        if b[i] == '\n' {
+            n += 1
+            start = i + 1
+        }
+        i += 1
+    }
+    start
+}
+
+/// Line breaks before `at`.
+pub fn line_of(b: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < at {
+        if b[i] == '\n' {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
