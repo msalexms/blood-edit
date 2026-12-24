@@ -1,28 +1,15 @@
-/// A full-screen terminal text editor for Windows: `edit.exe <path>`.
+/// A full-screen terminal text editor for Windows and Linux: `edit <path>`.
 Package {
     name: "edit"
-    version: "0.5.0"
+    version: "0.6.0"
     src: "."
     entry: "edit.main"
+    ffi: Ffi {}
     deps: [
+        Dep { name: "console", source: .Git { url: "https://github.com/msalexms/blood-console", tag: "v0.1.0" }, allow_ffi: true },
         Dep { name: "editor", source: .Git { url: "https://github.com/msalexms/blood-editor", tag: "v0.1.1" } },
         Dep { name: "highlight", source: .Git { url: "https://github.com/msalexms/blood-highlight", tag: "v0.1.0" } },
         Dep { name: "logtime", source: .Git { url: "https://github.com/msalexms/blood-logtime", tag: "v0.1.0" } },
         Dep { name: "filesearch", source: .Git { url: "https://github.com/msalexms/blood-filesearch", tag: "v0.1.0" } },
     ]
-    ffi: Ffi {
-        symbols: [
-            "GetStdHandle",
-            "GetConsoleMode",
-            "SetConsoleMode",
-            "GetConsoleCP",
-            "SetConsoleCP",
-            "GetConsoleOutputCP",
-            "SetConsoleOutputCP",
-            "GetConsoleScreenBufferInfo",
-            "GetNumberOfConsoleInputEvents",
-            "ReadConsoleInputW",
-            "WaitForSingleObject",
-        ]
-    }
 }

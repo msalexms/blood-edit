@@ -119,6 +119,28 @@ pub fn Document.changed_outside(d: Document) -> bool needs { std.sys.Fs } fails 
     true
 }
 
+/// Replaces `path` at once, keeping who can read it: the new file starts private and gets `mode`
+/// before it takes the place of the old one.
+fn write_with_mode(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if mode == 0 || std.os.target() is .Windows {
+        std.sys.Fs.write_durable(path, bytes, std.os.SyncMode.Stable)?
+        return
+    }
+    let staged = std.sys.AtomicFile.create(path, 0o600)?
+    let trouble: Option<std.sys.IoError> = try {
+        std.sys.AtomicFile.write_all(staged, bytes)?
+        let fd = std.sys.Fs.open(std.sys.AtomicFile.temp_path(staged).display_safe(), std.sys.OpenHow.Append)?
+        defer std.sys.close_quiet(move fd)
+        std.sys.set_file_mode(fd, mode)?
+        .None
+    } catch { e => .Some(e) }
+    if trouble is .Some(e) {
+        std.sys.AtomicFile.abort(move staged)
+        fail e
+    }
+    std.sys.AtomicFile.commit_durable(move staged, std.os.SyncMode.Stable)?
+}
+
 /// Writes `text` to a temporary file beside the target and renames it over the target.
 pub fn Document.save(mut d: Document, text: str) needs { std.sys.Fs } fails { Refused } {
     let out = std.bytes.Bytes.with_capacity(text.len() + 3)
@@ -129,13 +151,16 @@ pub fn Document.save(mut d: Document, text: str) needs { std.sys.Fs } fails { Re
     try {
         // A link is followed, so that its target is replaced and not the link.
         let target: str = d.path.clone()
+        // 0 when the system has none, or for a new file.
+        let mode: u32 = 0
         if std.sys.Fs.exists(d.path)? {
             target = std.sys.Fs.resolve(d.path)?
             // Renaming over a read-only file would succeed, so it is checked first.
             let fd = std.sys.Fs.open(target, std.sys.OpenHow.Append)?
             std.sys.Fs.close(move fd)?
+            mode = std.sys.Fs.stat(target)?.mode.to_u32() & 0o7777
         }
-        std.sys.Fs.write_durable(target, out.view_of(), std.os.SyncMode.Stable)?
+        write_with_mode(target, out.view_of(), mode)?
     } catch {
         std.sys.IoError { kind, .. } => fail Refused { why: "cannot save: $kind" },
     }

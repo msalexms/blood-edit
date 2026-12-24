@@ -99,16 +99,21 @@ test "mixed line endings are noticed" {
     assert !has_mixed_endings("a\nb\r")
 }
 
-test "console key records become utf-8" {
-    let out = std.bytes.Bytes.new()
-    let high: u32 = 0
-    let units: [u32] = [0x61, 0xF1, 0x6F22, 0xD83D, 0xDE00]
-    for u in units {
-        push_record(InputRecord { event_type: 1, pad: 0, d0: 1, d1: 1, d2: u << 16, d3: 0 }, mut high, mut out)
+test "saving keeps who can read the file" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let tmp = std.r#test.TempDir.with_prefix("blood-edit")?
+        let path: str = "${tmp.path()}/private.txt"
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        for mode in [0o600u32, 0o664u32, 0o755u32] {
+            std.sys.Fs.write(path, std.bytes.of_str("a"))?
+            let fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+            std.sys.set_file_mode(fd, mode)?
+            std.sys.Fs.close(move fd)?
+            let doc = Document.open(path)?
+            doc.save("b")?
+            assert std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 == mode
+            assert std.sys.Fs.read_text(path)? == "b"
+        }
     }
-    // A release, a resize event and a modifier alone add nothing.
-    push_record(InputRecord { event_type: 1, pad: 0, d0: 0, d1: 1, d2: 0x61 << 16, d3: 0 }, mut high, mut out)
-    push_record(InputRecord { event_type: 4, pad: 0, d0: 1, d1: 1, d2: 0x61 << 16, d3: 0 }, mut high, mut out)
-    push_record(InputRecord { event_type: 1, pad: 0, d0: 1, d1: 1, d2: 0, d3: 0 }, mut high, mut out)
-    assert out.view_of() == std.bytes.of_str("añ漢😀").view_of()
 }

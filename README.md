@@ -1,20 +1,20 @@
 # blood-edit
 
-**A full-screen terminal text editor for Windows, written in Blood.** Run it in a terminal tab:
+**A full-screen terminal text editor for Windows and Linux, written in Blood.** Run it in a terminal tab:
 
 ```sh
-edit.exe <path>
+edit <path>
 ```
 
 A path with nothing there opens an empty document that is created on the first save.
 
-Requires Blood 0.0.19 and Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), and log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch); this package is the terminal front end.
+Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), and log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch), and the terminal itself from [blood-console](https://github.com/msalexms/blood-console); this package is the front end.
 
 ## Build
 
 ```sh
 blood pkg lock
-blood build edit.main -o edit.exe
+blood build edit.main -o edit      # edit.exe on Windows
 ```
 
 ## Keys
@@ -49,14 +49,14 @@ Code is highlighted according to the file name, or else its first lines; `.txt`,
 - A bigger file opens read-only at its end. 1 MB of it is in memory at a time, and the window follows the cursor. Finding, going to a line or time and listing lines read the whole file; the editor does not answer meanwhile (about 4 seconds per GB here).
 - A save writes a temporary file beside the target and renames it over it. A symbolic link is followed.
 - CRLF and LF are kept, as is a byte order mark. A file that mixes both is warned about, and saving writes CRLF everywhere.
-- A read-only file is not replaced.
+- A read-only file is not replaced. On Linux the new file keeps the permissions of the old one.
 - If the file changed on disk since it was read, the first Ctrl+S only warns.
 - A file that indents with tabs gets tabs; otherwise four spaces.
 - Control characters, escape sequences and bidirectional overrides in a file are shown as `^X` or `�`, never sent to the terminal.
 
 ## Input that is not a console
 
-When stdin is not a console, the console-mode calls are skipped and the bytes are read as typed keys, on an 80 by 24 screen when stdout is not a console either. At the end of input the editor exits, with status 2 if there are unsaved changes. Exit status 1 means the file was refused or the arguments were wrong.
+When stdin is not a terminal, it is left as it is and the bytes are read as typed keys, on an 80 by 24 screen when stdout is not a terminal either. At the end of input the editor exits, with status 2 if there are unsaved changes. Exit status 1 means the file was refused or the arguments were wrong.
 
 ## Limits
 
@@ -65,8 +65,8 @@ When stdin is not a console, the console-mode calls are skipped and the bytes ar
 - Tabs are 4 columns wide.
 - Widths are per character, not per grapheme cluster: emoji joined with skin tones or zero-width joiners may put the cursor off on their line. Zero-width joiners are shown as `�`.
 - Highlighting is a line scanner, not a parser, so it is approximate. Lines over 20,000 bytes are shown without colours. The language is picked when the file is opened.
-- There is no recovery file: closing the terminal loses unsaved changes, and a crash can leave the console in raw mode.
-- A save replaces the file, so its custom permissions and alternate data streams are not carried over.
+- There is no recovery file: closing the terminal loses unsaved changes, and a crash can leave the terminal in raw mode (`reset` fixes it on Linux).
+- A save replaces the file, so on Windows its custom permissions and alternate data streams are not carried over, nor on Linux its owner, ACLs and extended attributes.
 - Each key works on a copy of the text: near the 10 MB limit a key takes tens of milliseconds.
 
 ## Develop
@@ -76,7 +76,7 @@ blood test
 powershell -ExecutionPolicy Bypass -File e2e.ps1
 ```
 
-`e2e.ps1` builds `edit.exe`, drives it through stdin against files under `%TEMP%` and compares the saved bytes. `-Blood` names the compiler command and `-NoBuild` reuses the built program.
+`.github/example.sh` does the same on Linux, on a pseudo-terminal. `e2e.ps1` builds `edit.exe`, drives it through stdin against files under `%TEMP%` and compares the saved bytes. `-Blood` names the compiler command and `-NoBuild` reuses the built program.
 
 ## License
 

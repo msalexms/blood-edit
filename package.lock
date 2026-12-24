@@ -1,6 +1,15 @@
 Lock {
   deps: [
     LockedDep {
+      name: "console"
+      url: "https://github.com/msalexms/blood-console"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "dbe8265a83541907ded309aa556b378d9a7d7265"
+      hash: "blake3:1d257305abe1076aa77dba867e62bb9bdeadeb0d8c18793b6a418a49d3db021b"
+      allow_ffi: true
+    }
+    LockedDep {
       name: "editor"
       url: "https://github.com/msalexms/blood-editor"
       version: "0.1.1"

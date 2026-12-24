@@ -1,4 +1,4 @@
-/// `edit.exe <path>`: the terminal loop around [[edit.App]].
+/// `edit <path>`: the terminal loop around [[edit.App]].
 namespace edit
 
 /// Alternate screen, no line wrapping, bracketed paste; and the way back.
@@ -63,28 +63,17 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
 }
 
 /// Runs until Ctrl+Q or the end of input. False when input ended with unsaved changes.
-fn run(console: Console, mut app: App, mut view: View, mut doc: Document) -> bool needs { std.sys.Fs, std.sys.Stdio, EditConsole } {
+fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Document) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let decoder = Decoder.new()
     let chunk = std.bytes.Bytes.new()
-    let high: u32 = 0
     let overwrite = false
     let idle: u32 = 0
-    let (cols, rows) = console.size()
+    let (cols, rows) = screen.size()
     app.resize(cols, rows)
     say(render(app))
     loop {
         chunk.clear()
-        let open = true
-        if console.input_is_console {
-            let wait: u32 = if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }
-            open = console.read(wait, mut high, mut chunk)
-        } else {
-            try {
-                open = std.sys.Stdio.read_in(mut chunk)? > 0
-            } catch {
-                std.sys.IoError { .. } => open = false,
-            }
-        }
+        let open: bool = screen.read(if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }, mut chunk)
         let redraw = false
         // With nothing new, whatever is half typed is complete: a lone ESC is Escape.
         let keys = if chunk.len() > 0 { decoder.feed(chunk.view_of()) } else { decoder.flush() }
@@ -102,7 +91,7 @@ fn run(console: Console, mut app: App, mut view: View, mut doc: Document) -> boo
         if !open {
             return !app.ed.is_dirty() && !view.hides_changes()
         }
-        let (new_cols, new_rows) = console.size()
+        let (new_cols, new_rows) = screen.size()
         if new_cols != app.cols || new_rows != app.rows {
             app.resize(new_cols, new_rows)
             redraw = true
@@ -120,11 +109,11 @@ fn complain(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(std.text.from_utf8_lossy(out.view_of()))
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    provide { EditConsole } { edit_file() }
+pub fn main() -> u8 {
+    provide { std.sys.Host, console.ConsoleSys } { edit_file() }
 }
 
-fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, EditConsole } {
+fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     if args.len() != 1 {
         complain("usage: edit <path>")
@@ -145,11 +134,11 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, EditConsole
     if has_mixed_endings(doc.text) {
         app.message = "Mixed line endings: saving writes CRLF everywhere"
     }
-    let console = Console.enter()
+    let screen = console.Console.enter()
     say(ENTER_SCREEN)
-    let clean = run(console, mut app, mut view, mut doc)
+    let clean = run(mut screen, mut app, mut view, mut doc)
     say(LEAVE_SCREEN)
-    console.leave()
+    screen.leave()
     if !clean {
         complain("input ended with unsaved changes; the file was not written")
         return 2

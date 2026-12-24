@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- Linux, with [blood-console](https://github.com/msalexms/blood-console) 0.1.0. Saving keeps the permissions of the file.
+
 ## 0.5.0
 
 - Ctrl+T follows a file as it grows.
