@@ -1,0 +1,145 @@
+namespace edit
+
+fn type_in(mut a: App, s: str) {
+    let d = Decoder.new()
+    for k in d.feed(std.bytes.of_str(s).view_of()) {
+        let _ = a.handle(k)
+    }
+}
+
+fn at_line(a: App) -> u64 {
+    let (line, _) = a.ed.line_column()
+    line
+}
+
+fn open(text: str, name: str) -> App {
+    let a = App.new(text, name)
+    a.resize(40, 8)
+    a
+}
+
+/// `n` numbered log lines, with an error on 30 and a warning on 60.
+fn log_text(n: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 1..n + 1 {
+        out.push_str("2026-01-01 00:00:00 ")
+        out.push_str(if i == 30 { "ERROR it broke\n" } else if i == 60 { "[warning] careful\n" } else { "INFO fine\n" })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn level(s: str) -> u8 {
+    level_of(std.bytes.of_str(s).view_of())
+}
+
+test "a level is a whole word in any case" {
+    assert level("12:00 ERROR x") == ERROR
+    assert level("[fatal]") == ERROR
+    assert level("app: Exception: no") == ERROR
+    assert level("WARN: then error") == ERROR
+    assert level("warning") == WARNING
+    assert level("0 errors, terror, my_error") == NO_LEVEL
+    assert level("") == NO_LEVEL
+}
+
+test "F8 and F7 go from one problem to the next" {
+    let a = open(log_text(100), "a.log")
+    type_in(mut a, "\x1b[19~")
+    assert at_line(a) == 30
+    assert a.top > 20 && a.top < 30
+    type_in(mut a, "\x1b[19~")
+    assert at_line(a) == 30
+    assert a.message == "No errors below"
+    type_in(mut a, "\x1b[18~")
+    assert at_line(a) == 60
+    type_in(mut a, "\x1b[19;2~")
+    assert at_line(a) == 30
+    type_in(mut a, "\x1b[18;2~")
+    assert a.message == "No warnings above"
+}
+
+test "bookmarks are visited in order and go round" {
+    let a = open("one\ntwo\nthree\nfour\n", "a.txt")
+    type_in(mut a, "\x1bOQ")
+    assert a.message.starts_with("No bookmarks")
+    type_in(mut a, "\x1b[1;5Q\x1b[B\x1b[B\x1b[1;5Q")
+    assert a.books == [0u64, 2u64]
+    type_in(mut a, "\x1bOQ")
+    assert at_line(a) == 1
+    type_in(mut a, "\x1bOQ")
+    assert at_line(a) == 3
+    type_in(mut a, "\x1b[1;2Q\x1b[1;2Q")
+    assert at_line(a) == 3
+    type_in(mut a, "\x1b[1;5Q")
+    assert a.books == [0u64]
+}
+
+test "bookmarks stay on their lines while the text changes" {
+    let a = open("one\ntwo\nthree\nfour", "a.txt")
+    a.books = [1, 3]
+    // A line before both.
+    type_in(mut a, "new\r")
+    assert a.books == [2u64, 4u64]
+    // Splitting the first one keeps it where it was.
+    type_in(mut a, "\x1b[B\x1b[B\r")
+    type_in(mut a, "\x1a")
+    assert a.books == [2u64, 4u64]
+    // Undoing the first change.
+    type_in(mut a, "\x1a\x1a\x1a\x1a\x1a")
+    assert a.ed.text() == "one\ntwo\nthree\nfour"
+    assert a.books == [1u64, 3u64]
+    // Joining the line of a bookmark to the one above takes it away.
+    type_in(mut a, "\x1b[1;5H\x1b[B\x7f")
+    assert a.ed.text() == "onetwo\nthree\nfour"
+    assert a.books == [2u64]
+}
+
+test "the map shows where the problems are" {
+    let a = open(log_text(60), "a.log")
+    assert a.map_width() == 1
+    // Six rows for 61 lines: line 30 is in the third, line 60 in the last.
+    let rows = render_rows(a)
+    assert rows[2].contains("\x1b[40G\x1b[31m▐")
+    assert rows[5].contains("\x1b[40G\x1b[33m▐")
+    assert !rows[3].contains("▐")
+    // What is on the screen.
+    assert rows[0].contains("\x1b[40G\x1b[2m│")
+    // Clicking on it goes there.
+    type_in(mut a, "\x1b[<0;40;3M")
+    assert at_line(a) == 30
+    // Not for a text that fits, nor for one that isn't a log.
+    assert open("ERROR\n", "a.log").map_width() == 0
+    assert open(log_text(60), "a.rs").map_width() == 0
+}
+
+test "the mouse puts the cursor, selects and scrolls" {
+    let a = open(log_text(100), "a.txt")
+    let gutter = a.gutter()
+    type_in(mut a, "\x1b[<0;${gutter + 6};3M")
+    assert at_line(a) == 3
+    let (_, column) = a.ed.line_column()
+    assert column == 6
+    type_in(mut a, "\x1b[<32;${gutter + 1};4M\x1b[<0;${gutter + 1};4m")
+    assert a.ed.selected_text() == "01-01 00:00:00 INFO fine\n"
+    type_in(mut a, "\x1b[<65;5;5M")
+    assert a.top == 3
+    assert at_line(a) == 4
+    type_in(mut a, "\x1b[<64;5;5M\x1b[<64;5;5M")
+    assert a.top == 0
+    // The gutter puts a bookmark; the rows under the text do nothing.
+    type_in(mut a, "\x1b[<0;1;2M")
+    assert a.books == [1u64]
+    let was = a.ed.cursor()
+    type_in(mut a, "\x1b[<0;9;8M\x1b[<2;9;2M")
+    assert a.ed.cursor() == was
+}
+
+test "clicks reach the text of a prompt or a wide character safely" {
+    let a = open("漢字\n\n", "a.txt")
+    type_in(mut a, "\x1b[<0;${a.gutter() + 2};1M")
+    assert a.ed.cursor() == 0
+    type_in(mut a, "\x1b[<0;39;6M")
+    assert a.ed.cursor() == a.ed.text().len()
+    type_in(mut a, "\x06\x1b[<0;9;1M\x1b[19~")
+    assert a.mode is .Find
+}

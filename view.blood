@@ -46,7 +46,7 @@ pub fn View.start(mut v: View, mut app: App) needs { std.sys.Fs } {
 
 /// Whether what `app` wants means reading a big file through.
 pub fn View.is_slow(v: View, app: App) -> bool {
-    v.big is .Some(_) && (app.want is .Find(_) || app.want is .Goto(_) || app.want is .Filter(_))
+    v.big is .Some(_) && (app.want is .Level(_, _) || app.want is .Find(_) || app.want is .Goto(_) || app.want is .Filter(_))
 }
 
 /// Whether a list of lines covers a text with unsaved changes.
@@ -82,6 +82,7 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
         .Find(forward) => v.find(mut app, forward),
         .Goto(text) => v.goto(mut app, text),
         .Follow => v.follow(mut app),
+        .Level(level, forward) => v.find_level(mut app, level, forward),
     }
     v.tell_place(mut app)
 }
@@ -183,6 +184,51 @@ fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs } {
         app.ed.select(from, from + app.query.len())
     } else {
         app.message = "No match"
+    }
+}
+
+/// To the next or previous line of `level` past the window of a big file.
+fn View.find_level(mut v: View, mut app: App, level: u8, forward: bool) needs { std.sys.Fs } {
+    let .Some(b) = v.big else { return }
+    let hit: Option<u64> = .None
+    let at = if forward { b.end } else { b.start }
+    while hit is .None && (if forward { at < b.total } else { at > 0 }) {
+        let from = if forward { at } else if at > filesearch.CHUNK { at - filesearch.CHUNK } else { 0 }
+        let piece = read_piece(v.path, from, if forward { filesearch.CHUNK } else { at - from })
+        let data = piece.view_of()
+        if data.len == 0 {
+            break
+        }
+        // Whole lines only; what is left goes with the next piece, unless it is all one line.
+        let first: u64 = 0
+        let last = data.len
+        if forward && from + last < b.total {
+            if std.bytes.rfind_byte(data, '\n') is .Some(p) {
+                last = p + 1
+            }
+        } else if !forward && from > 0 {
+            let p = std.bytes.find_byte(data, 0, data.len, '\n')
+            if p + 1 < data.len {
+                first = p + 1
+            }
+        }
+        let p = first
+        while p < last {
+            let end = std.bytes.find_byte(data, p, last, '\n')
+            if level_of(data[p..end]) == level {
+                hit = .Some(from + p)
+                if forward {
+                    break
+                }
+            }
+            p = end + 1
+        }
+        at = if forward { from + last } else { from + first }
+    }
+    if hit is .Some(to) {
+        v.load(mut app, to, app.text_rows() / 2)
+    } else {
+        app.message = no_more(level, forward)
     }
 }
 

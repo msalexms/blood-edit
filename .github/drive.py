@@ -46,4 +46,14 @@ with open(path, encoding="utf8") as f:
     text = f.read()
 assert text == "a\u00f1o one\ntwo!\n", repr(text)
 assert os.stat(path).st_mode & 0o777 == 0o600
+
+# On a line, then a click, and out.
+run = subprocess.Popen([edit, "+2", path], stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+shown = b""
+look(1.0)
+assert b"Ln 2, Col 1" in shown, shown
+keys("\x1b[<0;6;1M")
+assert b"Ln 1, Col 2" in shown, shown
+keys("\x11")
+assert run.wait(5) == 0
 print("ok: typed, moved, resized, saved and left the terminal as it was")

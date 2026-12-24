@@ -1,0 +1,353 @@
+/// Getting around a file: from one problem of a log to the next, bookmarks, the one-column map
+/// at the right edge, and the mouse.
+namespace edit
+
+pub const NO_LEVEL: u8 = 0
+pub const WARNING: u8 = 1
+pub const ERROR: u8 = 2
+
+/// A text over this is only mapped while it can't be edited, as every change reads it again.
+const MAX_MAPPED: u64 = 1048576
+/// Lines the wheel moves.
+const WHEEL: u64 = 3
+
+/// What the lines of `seen` say, one level each.
+pub struct Levels {
+    seen: str
+    of: Vec<u8>
+    worst: u8
+}
+
+fn is_word_byte(c: u8) -> bool {
+    std.text.is_ascii_alnum(c) || c == '_' || c >= 128u8
+}
+
+/// The worst level named by a word of `line`: `[ERROR]`, `warn:`. `errors` or `0x7Ferror` don't
+/// count.
+pub fn level_of(line: [u8]) -> u8 {
+    let worst = NO_LEVEL
+    let i: u64 = 0
+    while i < line.len {
+        if !is_word_byte(line[i]) {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < line.len && is_word_byte(line[i]) {
+            i += 1
+        }
+        let n = i - from
+        if n < 3 || n > 9 {
+            continue
+        }
+        let first = std.text.ascii_lower(line[from])
+        if first == 'e' || first == 'f' || first == 'c' || first == 'p' || first == 's' {
+            if is_one_of(line[from..i], ["error", "err", "fatal", "critical", "crit", "panic", "severe", "exception", "failed"]) {
+                return ERROR
+            }
+        } else if first == 'w' && is_one_of(line[from..i], ["warn", "warning"]) {
+            worst = WARNING
+        }
+    }
+    worst
+}
+
+fn is_one_of(word: [u8], names: [str]) -> bool {
+    for name in names {
+        if name.len() == word.len {
+            let same = true
+            for i in 0..word.len {
+                if std.text.ascii_lower(word[i]) != name.byte(i) {
+                    same = false
+                    break
+                }
+            }
+            if same {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Whether the words of a log mean something in this file.
+fn App.is_log(a: App) -> bool {
+    a.hits.is_empty() && a.syntax.lang is .Log
+}
+
+/// Reads the levels again when the text changed.
+pub fn App.sync_levels(mut a: App) {
+    let text = a.ed.text()
+    if !a.is_log() || (text.len() > MAX_MAPPED && !a.read_only) {
+        if !a.levels.of.is_empty() {
+            a.levels = Levels { seen: "", of: [], worst: NO_LEVEL }
+        }
+        return
+    }
+    if text == a.levels.seen {
+        return
+    }
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let of = Vec.new<u8>()
+    let worst = NO_LEVEL
+    let at: u64 = 0
+    loop {
+        let end = line_end(b, at)
+        let level = level_of(b[at..end])
+        worst = std.num.max(worst, level)
+        of.push(level)
+        if end >= b.len {
+            break
+        }
+        at = end + 1
+    }
+    a.levels = Levels { seen: text.clone(), of, worst }
+}
+
+/// Columns of the map: 1 when there is something to show that doesn't fit on the screen.
+pub fn App.map_width(a: App) -> u64 {
+    let any = !a.books.is_empty() || a.levels.worst != NO_LEVEL
+    if any && a.cols >= 20 && a.ed.line_count() > a.text_rows() { 1 } else { 0 }
+}
+
+/// The lines that row `row` of the map stands for.
+fn App.map_lines(a: App, row: u64, count: u64) -> (u64, u64) {
+    let rows = a.text_rows()
+    let from = row * count / rows
+    (from, std.num.max((row + 1) * count / rows, from + 1))
+}
+
+/// Adds the map's cell of row `row`.
+pub fn App.push_map(a: App, mut out: std.bytes.Bytes, row: u64, count: u64) {
+    let (from, to) = a.map_lines(row, count)
+    let level = NO_LEVEL
+    for line in from..std.num.min(to, a.levels.of.len()) {
+        level = std.num.max(level, a.levels.of[line])
+    }
+    let booked = false
+    for line in a.books {
+        if line >= from && line < to {
+            booked = true
+        }
+    }
+    out.push_str("\x1b[${a.cols}G")
+    if booked {
+        out.push_str("\x1b[34m▐\x1b[39m")
+    } else if level == ERROR {
+        out.push_str("\x1b[31m▐\x1b[39m")
+    } else if level == WARNING {
+        out.push_str("\x1b[33m▐\x1b[39m")
+    } else if to > a.top && from < a.top + a.text_rows() {
+        out.push_str("\x1b[2m│\x1b[22m")
+    }
+}
+
+/// Does a key of this file; false for any other.
+fn App.jump_key(mut a: App, key: Key) -> bool {
+    match key {
+        .F(n, ctrl, shift) => {
+            if n == 8 && !ctrl {
+                a.go_to_level(ERROR, !shift)
+            } else if n == 7 && !ctrl {
+                a.go_to_level(WARNING, !shift)
+            } else if n == 2 && ctrl {
+                a.toggle_book(a.cursor_line())
+            } else if n == 2 {
+                a.go_to_book(!shift)
+            }
+            true
+        },
+        .Mouse(act, col, row) => {
+            a.mouse(act, col, row)
+            true
+        },
+        _ => false,
+    }
+}
+
+fn App.cursor_line(a: App) -> u64 {
+    line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
+}
+
+fn App.go_to_line(mut a: App, line: u64) {
+    a.goal = .None
+    a.ed.set_cursor(offset_of_line(std.bytes.of_str(a.ed.text()).view_of(), line))
+}
+
+/// Puts the cursor in the middle of the screen when it is out of it.
+fn App.centre(mut a: App) {
+    let line = a.cursor_line()
+    let height = a.text_rows()
+    if line < a.top || line >= a.top + height {
+        a.top = if line > height / 2 { line - height / 2 } else { 0 }
+    }
+}
+
+/// To the next or previous line that says exactly `level`.
+fn App.go_to_level(mut a: App, level: u8, forward: bool) {
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let at = line_start(b, a.ed.cursor())
+    loop {
+        if forward {
+            let end = line_end(b, at)
+            if end >= b.len {
+                break
+            }
+            at = end + 1
+        } else {
+            if at == 0 {
+                break
+            }
+            at = line_start(b, at - 1)
+        }
+        if level_of(b[at..line_end(b, at)]) == level {
+            a.goal = .None
+            a.ed.set_cursor(at)
+            a.centre()
+            return
+        }
+    }
+    if a.big {
+        a.want = .Level(level, forward)
+    } else {
+        a.message = no_more(level, forward)
+    }
+}
+
+pub fn no_more(level: u8, forward: bool) -> str {
+    let what: str = if level == ERROR { "errors" } else { "warnings" }
+    let way: str = if forward { "below" } else { "above" }
+    "No $what $way"
+}
+
+fn App.toggle_book(mut a: App, line: u64) {
+    if a.big || !a.hits.is_empty() {
+        a.message = "Bookmarks are for files that are opened whole"
+        return
+    }
+    let at: u64 = 0
+    while at < a.books.len() && a.books[at] < line {
+        at += 1
+    }
+    if at < a.books.len() && a.books[at] == line {
+        let _ = a.books.try_remove(at)
+        a.message = "Bookmark removed"
+    } else {
+        try { a.books.insert(at, line)? } catch { _ => {} }
+        a.message = "Bookmark: F2 goes to the next one"
+    }
+}
+
+/// To the next or previous bookmark, going round.
+fn App.go_to_book(mut a: App, forward: bool) {
+    if a.books.is_empty() {
+        a.message = "No bookmarks: Ctrl+F2 puts one"
+        return
+    }
+    let here = a.cursor_line()
+    let last = a.books.len() - 1
+    let to = if forward { a.books[0] } else { a.books[last] }
+    for i in 0..a.books.len() {
+        let line = a.books[if forward { i } else { last - i }]
+        if if forward { line > here } else { line < here } {
+            to = line
+            break
+        }
+    }
+    a.go_to_line(to)
+    a.centre()
+}
+
+/// Keeps the bookmarks on their lines after the text changed from `old`.
+fn App.move_books(mut a: App, old: str) {
+    let text = a.ed.text()
+    if text == old {
+        return
+    }
+    let was = std.bytes.of_str(old)
+    let now = std.bytes.of_str(text)
+    let before = std.bytes.count_byte(was.view_of(), '\n')
+    let after = std.bytes.count_byte(now.view_of(), '\n')
+    if before == after {
+        return
+    }
+    let at = common_prefix(was.view_of(), now.view_of())
+    // The first line that starts after the change is the first to move.
+    let first = line_of(was.view_of(), at)
+    if line_start(was.view_of(), at) < at {
+        first += 1
+    }
+    let kept = Vec.new<u64>()
+    for line in a.books {
+        let to = line
+        if line >= first {
+            if after > before {
+                to = line + (after - before)
+            } else if line >= first + (before - after) {
+                to = line - (before - after)
+            } else {
+                // Its line is gone.
+                continue
+            }
+        }
+        if kept.is_empty() || kept[kept.len() - 1] != to {
+            kept.push(to)
+        }
+    }
+    a.books = kept
+}
+
+fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let count = a.ed.line_count()
+    let height = a.text_rows()
+    if act == .WheelUp || act == .WheelDown {
+        if act == .WheelUp {
+            a.top = if a.top > WHEEL { a.top - WHEEL } else { 0 }
+        } else {
+            a.top = std.num.min(a.top + WHEEL, if count > height { count - height } else { 0 })
+        }
+        // The cursor stays on the screen.
+        let line = a.cursor_line()
+        let to = std.num.min(std.num.max(line, a.top), a.top + height - 1)
+        if to != line {
+            let from = line_start(b, a.ed.cursor())
+            let goal = a.goal ?? column_of(text, from, a.ed.cursor())
+            let at = offset_of_line(b, to)
+            a.ed.set_cursor(offset_at_column(text, at, line_end(b, at), goal))
+            a.goal = .Some(goal)
+        }
+        return
+    }
+    if act != .Drag && row >= height {
+        return
+    }
+    a.goal = .None
+    if act == .Press && a.map_width() > 0 && col + 1 == a.cols {
+        let (from, to) = a.map_lines(row, count)
+        // The worst line of that stretch, or its first.
+        let best = from
+        for line in from..std.num.min(to, a.levels.of.len()) {
+            if a.levels.of[line] > a.levels.of[best] {
+                best = line
+            }
+        }
+        a.go_to_line(std.num.min(best, count - 1))
+        a.centre()
+        return
+    }
+    let line = std.num.min(a.top + row, count - 1)
+    let gutter = a.gutter()
+    if act == .Press && col < gutter {
+        a.toggle_book(line)
+        return
+    }
+    let at = offset_of_line(b, line)
+    let to = offset_at_column(text, at, line_end(b, at), a.left + (if col > gutter { col - gutter } else { 0 }))
+    a.ed.select(if act == .Press { to } else { a.ed.anchor() }, to)
+}

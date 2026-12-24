@@ -35,6 +35,8 @@ pub enum Want {
     Edge(bool)
     /// Start or stop showing what is added to the file.
     Follow
+    /// The next or previous line of a level outside the window of a big file.
+    Level(u8, bool)
 }
 
 pub struct App {
@@ -67,6 +69,9 @@ pub struct App {
     hits: Vec<u64>
     /// The file is read again when it changes.
     following: bool
+    /// The lines with a bookmark, in order.
+    books: Vec<u64>
+    levels: Levels
 }
 
 pub fn App.new(source: str, name: str) -> App {
@@ -94,6 +99,8 @@ pub fn App.new(source: str, name: str) -> App {
         numbered: true,
         hits: Vec.new<u64>(),
         following: false,
+        books: [],
+        levels: Levels { seen: "", of: [], worst: NO_LEVEL },
     }
 }
 
@@ -180,7 +187,9 @@ pub fn App.scroll_to_cursor(mut a: App) {
         a.top = line - height + 1
     }
     let gutter = a.gutter()
-    let width: u64 = if a.cols > gutter { a.cols - gutter } else { 1 }
+    a.sync_levels()
+    let taken = gutter + a.map_width()
+    let width: u64 = if a.cols > taken { a.cols - taken } else { 1 }
     if col < a.left {
         a.left = col
     } else if col >= a.left + width {
@@ -205,7 +214,13 @@ pub fn App.handle(mut a: App, key: Key) -> Action {
     }
     let action: Action = .Continue
     if a.mode is .Edit {
-        action = if a.read_only { a.view_key(key) } else { a.edit_key(key) }
+        if !a.jump_key(key) {
+            let old: str = if a.books.is_empty() { "" } else { a.ed.text() }
+            action = if a.read_only { a.view_key(key) } else { a.edit_key(key) }
+            if !a.books.is_empty() {
+                a.move_books(old)
+            }
+        }
     } else {
         a.prompt_key(key)
     }
@@ -274,6 +289,8 @@ fn App.edit_key(mut a: App, key: Key) -> Action {
         .Ctrl(c) => return a.command(c),
         .Escape => a.ed.set_cursor(a.ed.cursor()),
         .Move(_, _, _) => {},
+        .F(_, _, _) => {},
+        .Mouse(_, _, _) => {},
     }
     .Continue
 }
@@ -439,6 +456,8 @@ fn App.prompt_key(mut a: App, key: Key) {
         .BackTab => {},
         .Delete(_) => {},
         .Escape => {},
+        .F(_, _, _) => {},
+        .Mouse(_, _, _) => {},
     }
 }
 

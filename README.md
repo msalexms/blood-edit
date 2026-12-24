@@ -3,7 +3,7 @@
 **A full-screen terminal text editor for Windows and Linux, written in Blood.** Run it in a terminal tab:
 
 ```sh
-edit <path>
+edit [+LINE] <path>
 ```
 
 A path with nothing there opens an empty document that is created on the first save.
@@ -29,6 +29,10 @@ blood build edit.main -o edit      # edit.exe on Windows
 | Ctrl+G | Go to a line, or to a time in a log (`06:55`, `17/12/2026 06:55:30`) |
 | Ctrl+L | List only the lines with a text (`ERROR \| WARN` for either). Enter goes to the line, Esc goes back |
 | Ctrl+T | Follow the file: what is added shows by itself while the cursor is on the last line. Read-only until Ctrl+T again |
+| F8, Shift+F8 | Next and previous line with an error: a word such as `ERROR`, `fatal` or `exception` |
+| F7, Shift+F7 | The same with warnings |
+| Ctrl+F2 | Put or remove a bookmark on the line; it follows its line while you edit |
+| F2, Shift+F2 | Next and previous bookmark |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste with the editor's own clipboard; without a selection, the whole line |
 | Ctrl+A | Select all |
 | Ctrl+D | Duplicate the selected lines |
@@ -36,6 +40,14 @@ blood build edit.main -o edit      # edit.exe on Windows
 | Arrows, Home, End, PgUp, PgDn | Move; with Shift, select |
 | Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Word and document movement |
 | Delete, Ctrl+Delete | Delete a character or a word forward |
+
+## Mouse
+
+Click to place the cursor, drag or Shift+click to select, and use the wheel to scroll. A click on the line numbers puts or removes a bookmark. While the editor has the mouse, most terminals select text themselves if you hold Shift.
+
+When a log or a file with bookmarks doesn't fit on the screen, the last column is a map of the whole file: red for errors, yellow for warnings, blue for bookmarks and a thin line for the part on the screen. Click on it to go there. A log over 1 MB is mapped only while it is read-only, and a file over 10 MB is mapped only for the part in memory.
+
+## Pasting
 
 Text pasted by the terminal itself (bracketed paste) is inserted as it is, without auto-indent. Many terminals keep Ctrl+V for that, so the editor's clipboard may not be reachable with it. Ctrl+Backspace sends the same byte as Ctrl+H, so it opens Replace.
 
@@ -61,10 +73,11 @@ When stdin is not a terminal, it is left as it is and the bytes are read as type
 ## Limits
 
 - A list of lines stops at 10,000. Following looks at the file size about once a second, so a change that keeps the size is not seen.
-- One file, one cursor, no mouse, no line wrapping (long lines scroll sideways).
+- One file, one cursor, no line wrapping (long lines scroll sideways).
 - Tabs are 4 columns wide.
 - Widths are per character, not per grapheme cluster: emoji joined with skin tones or zero-width joiners may put the cursor off on their line. Zero-width joiners are shown as `�`.
 - Highlighting is a line scanner, not a parser, so it is approximate. Lines over 20,000 bytes are shown without colours. The language is picked when the file is opened.
+- Bookmarks are not saved, and files over 10 MB have none.
 - There is no recovery file: closing the terminal loses unsaved changes, and a crash can leave the terminal in raw mode (`reset` fixes it on Linux).
 - A save replaces the file, so on Windows its custom permissions and alternate data streams are not carried over, nor on Linux its owner, ACLs and extended attributes.
 - Each key works on a copy of the text: near the 10 MB limit a key takes tens of milliseconds.

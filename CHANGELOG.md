@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- `edit +LINE <path>` opens the file on that line.
+- F8 and Shift+F8 go to the next and previous error of a log, F7 and Shift+F7 to the warnings, also in files over 10 MB.
+- Bookmarks: Ctrl+F2 or a click beside the text puts one, F2 and Shift+F2 visit them.
+- A one-column map at the right edge shows where the errors, warnings and bookmarks are. Click on it to go there.
+- The mouse places the cursor, selects and scrolls.
+
 ## 0.6.0
 
 - Linux, with [blood-console](https://github.com/msalexms/blood-console) 0.1.0. Saving keeps the permissions of the file.

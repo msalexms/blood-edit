@@ -29,6 +29,7 @@ fn write_log(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
         let s = i % 86400
         out.push_str("2026-12-${17 + i / 86400} ${two(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)} line $i ")
         out.push_str(if i % 50000 == 7 { "Ärger NeedLe é\r\n" } else { "some padding text for the log\r\n" })
+        if i == 20007 || i == 180007 { out.push_str("2026-12-${17 + i / 86400} ${two(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)} ERROR number $i\r\n") }
     }
     std.sys.Fs.write(path, out.into_vec())?
 }
@@ -87,7 +88,7 @@ test "a big file is seen through a window" {
         for _ in 0..1200 {
             feed(mut v, mut a, "\x1b[5~")
         }
-        assert here(a).contains(" line 179599 ")
+        assert here(a).contains(" line 179600 ")
         feed(mut v, mut a, "\x1b[1;5H")
         assert here(a).contains(" line 0 ")
         assert a.place.starts_with("0% of ")
@@ -109,7 +110,7 @@ test "a big file is seen through a window" {
         feed(mut v, mut a, "\x0718/12/2026 01:00\r")
         assert here(a).starts_with("2026-12-18 01:00:00 ")
         feed(mut v, mut a, "\x07150001\r")
-        assert here(a).contains(" line 150000 ")
+        assert here(a).contains(" line 149999 ")
         // Only the lines with a text, and from one of them back to the file.
         feed(mut v, mut a, "\x0cneedle\r")
         assert a.ed.line_count() == 4
@@ -118,6 +119,19 @@ test "a big file is seen through a window" {
         assert here(a).contains(" line 50007 ")
         feed(mut v, mut a, "x")
         assert a.message == "Read only"
+        // Errors past the window, both ways.
+        feed(mut v, mut a, "\x1b[19~")
+        assert here(a).ends_with(" ERROR number 180007")
+        feed(mut v, mut a, "\x1b[19~")
+        assert a.message == "No errors below"
+        feed(mut v, mut a, "\x1b[19;2~")
+        assert here(a).ends_with(" ERROR number 20007")
+        feed(mut v, mut a, "\x1b[19;2~")
+        assert a.message == "No errors above"
+        feed(mut v, mut a, "\x1b[18~")
+        assert a.message == "No warnings below"
+        feed(mut v, mut a, "\x1b[1;5Q")
+        assert a.books.is_empty()
     }
 }
 

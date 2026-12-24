@@ -6,7 +6,7 @@ const REVERSE: str = "\x1b[7m"
 const REVERSE_OFF: str = "\x1b[27m"
 const DIM: str = "\x1b[2m"
 const HELP: str = "^S save  ^Q quit  ^F find  ^H replace  ^G line  ^L filter  ^Z undo"
-const VIEW_HELP: str = "^Q quit  ^F find  ^G line or time  ^L filter lines  ^T follow  ^C copy"
+const VIEW_HELP: str = "^Q quit  ^F find  F8 next error  ^G line or time  ^L filter  ^T follow"
 
 /// Each screen row, top to bottom, without cursor positioning.
 pub fn render_rows(a: App) -> Vec<str> {
@@ -15,7 +15,9 @@ pub fn render_rows(a: App) -> Vec<str> {
     let b = bytes.view_of()
     let rows: Vec<str> = []
     let gutter = a.gutter()
-    let width: u64 = if a.cols > gutter { a.cols - gutter } else { 1 }
+    let map = a.map_width()
+    let count = a.ed.line_count()
+    let width: u64 = if a.cols > gutter + map { a.cols - gutter - map } else { 1 }
     let (sel_from, sel_to) = a.ed.selection()
     let at = offset_of_line(b, a.top)
     let line = a.top
@@ -29,7 +31,7 @@ pub fn render_rows(a: App) -> Vec<str> {
                 out.push_str(DIM)
                 push_spaces(mut out, gutter - 1 - label.len())
                 out.push_str(label)
-                out.push_str(" ")
+                out.push_str(if a.books.contains(line) { "\x1b[22;34m▌" } else { " " })
                 out.push_str(RESET)
             }
             let end = line_end(b, at)
@@ -45,6 +47,9 @@ pub fn render_rows(a: App) -> Vec<str> {
             out.push_str(DIM)
             out.push_str("~")
             out.push_str(RESET)
+        }
+        if map > 0 {
+            a.push_map(mut out, row, count)
         }
         rows.push(std.text.from_utf8_lossy(out.view_of()))
         row += 1

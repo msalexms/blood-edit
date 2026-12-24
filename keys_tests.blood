@@ -17,6 +17,8 @@ fn show_key(k: Key) -> str {
         .Backspace => "backspace",
         .Delete(ctrl) => "delete:$ctrl",
         .Escape => "escape",
+        .F(n, ctrl, shift) => "${if ctrl { "C-" } else { "" }}${if shift { "S-" } else { "" }}f$n",
+        .Mouse(act, col, row) => "${match act { .Press => "press", .Drag => "drag", .WheelUp => "wheel-up", .WheelDown => "wheel-down" }}:$col:$row",
         .Move(dir, ctrl, shift) => {
             let name: str = match dir {
                 .Left => "left",
@@ -95,7 +97,19 @@ test "cursor keys and their modifiers" {
 
 test "unknown sequences are swallowed whole" {
     assert decode("\x1b[?1;2cx") == "char:x;"
-    assert decode("\x1b[15~x\x1bOPx\x1bqx") == "char:x;char:x;char:x;"
+    assert decode("\x1b[29~x\x1bOjx\x1bqx") == "char:x;char:x;char:x;"
+}
+
+test "function keys" {
+    assert decode("\x1bOP\x1bOQ\x1b[1;5Q\x1b[1;2Q\x1b[12;2~") == "f1;f2;C-f2;S-f2;S-f2;"
+    assert decode("\x1b[15~\x1b[17~\x1b[19~\x1b[19;2~\x1b[21~\x1b[23~\x1b[24;6~") == "f5;f6;f8;S-f8;f10;f11;C-S-f12;"
+}
+
+test "the mouse" {
+    assert decode("\x1b[<0;1;1M\x1b[<0;1;1m\x1b[<32;12;3M\x1b[<4;2;2M") == "press:0:0;drag:11:2;drag:1:1;"
+    assert decode_slowly("\x1b[<64;5;6M\x1b[<65;5;6M") == "wheel-up:4:5;wheel-down:4:5;"
+    // The other buttons, and reports that say nothing.
+    assert decode("\x1b[<2;1;1M\x1b[<35;1;1M\x1b[<0;0;0M\x1b[<0;1M\x1b[<x") == ""
 }
 
 test "a lone escape waits, then flushes" {

@@ -14,10 +14,10 @@ New-Item -ItemType Directory $dir | Out-Null
 $utf8 = New-Object Text.UTF8Encoding($false)
 $script:failed = 0
 
-function Invoke-Edit([string]$path, [byte[]]$keys) {
+function Invoke-Edit([string]$path, [byte[]]$keys, [string]$line = '') {
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = $exe
-    $info.Arguments = '"' + $path + '"'
+    $info.Arguments = $line + '"' + $path + '"'
     $info.UseShellExecute = $false
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
@@ -63,6 +63,11 @@ try {
     Test-Edit 'find, replace all, goto, duplicate' $utf8.GetBytes("aa`nbb aa`n") '^Haa\rcc\ra^G2\r^D^S^Q' $utf8.GetBytes("cc`nbb cc`nbb cc`n")
     Test-Edit 'quit refuses once, then discards' $utf8.GetBytes('keep') 'x^Q^Q' $utf8.GetBytes('keep')
     Test-Edit 'end of input discards' $utf8.GetBytes('keep') 'x' $utf8.GetBytes('keep') 2
+    $lined = Join-Path $dir 'lined.txt'
+    [IO.File]::WriteAllText($lined, "a`nb`nc`n")
+    $r = Invoke-Edit $lined (ConvertTo-Keys '!^S^Q') '+3 '
+    Confirm-Case 'opens on a line' ([IO.File]::ReadAllText($lined) -eq "a`nb`n!c`n" -and $r.Code -eq 0) $r.Err
+    Test-Edit 'mouse and bookmarks' $utf8.GetBytes("a`nb`nc`n") '\e[<0;5;3M\e[1;5Q\e[<0;5;1M\eOQ!^S^Q' $utf8.GetBytes("a`nb`n!c`n")
     $bad = [byte[]](0x61, 0xFF, 0x0A)
     Test-Edit 'invalid UTF-8 refused' $bad 'x^S^Q' $bad 1
     $big = New-Object byte[] (10MB + 1)
