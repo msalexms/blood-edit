@@ -8,7 +8,7 @@ edit <path>
 
 A path with nothing there opens an empty document that is created on the first save.
 
-Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), and log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch), and the terminal itself from [blood-console](https://github.com/msalexms/blood-console); this package is the front end.
+Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch), and the terminal itself from [blood-console](https://github.com/msalexms/blood-console); this package is the front end.
 
 ## Build
 

@@ -6,7 +6,7 @@ Package {
     entry: "edit.main"
     ffi: Ffi {}
     deps: [
-        Dep { name: "console", source: .Git { url: "https://github.com/msalexms/blood-console", tag: "v0.1.0" }, allow_ffi: true },
+        Dep { name: "console", source: .Git { url: "https://github.com/msalexms/blood-console", tag: "v0.1.0" }, caps: [.Stdio, .Tty], allow_ffi: true },
         Dep { name: "editor", source: .Git { url: "https://github.com/msalexms/blood-editor", tag: "v0.1.1" } },
         Dep { name: "highlight", source: .Git { url: "https://github.com/msalexms/blood-highlight", tag: "v0.1.0" } },
         Dep { name: "logtime", source: .Git { url: "https://github.com/msalexms/blood-logtime", tag: "v0.1.0" } },
