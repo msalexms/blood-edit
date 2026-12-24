@@ -37,7 +37,7 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | Key | Does |
 | --- | --- |
 | Ctrl+S | Save |
-| Ctrl+Q | Quit; with unsaved changes, press it twice |
+| Ctrl+Q, Ctrl+W | Quit; with unsaved changes, press it twice |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+F | Find (ASCII case ignored). Enter or Down: next; Up: previous; Esc: close |
 | Ctrl+H | Replace (case-sensitive): `y` or Enter replaces, `n` skips, `a` replaces all, Esc stops |

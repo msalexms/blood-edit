@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Ctrl+W closes too.
+
 ## 0.8.0
 
 - Long lines can go on in the next row instead of scrolling sideways: `--wrap`, or F9 while editing.

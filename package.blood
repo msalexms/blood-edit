@@ -1,7 +1,7 @@
 /// A full-screen terminal text editor for Windows and Linux: `edit <path>`.
 Package {
     name: "edit"
-    version: "0.8.0"
+    version: "0.8.1"
     src: "."
     entry: "edit.main"
     ffi: Ffi {}

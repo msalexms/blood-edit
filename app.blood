@@ -220,6 +220,8 @@ pub fn App.scroll_to_cursor(mut a: App) {
 
 /// Applies one key.
 pub fn App.handle(mut a: App, key: Key) -> Action {
+    // Ctrl+W closes too, as in programs with tabs.
+    let key: Key = if key is .Ctrl(c) && c == 'w' { .Ctrl('q') } else { key }
     let armed = a.quit_armed
     a.quit_armed = false
     a.message = ""

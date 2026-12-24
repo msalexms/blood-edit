@@ -345,3 +345,12 @@ test "a long path in the status row keeps the file name" {
     assert rows[6].contains("…")
     assert rows[6].contains("Ln 1, Col 1")
 }
+
+test "Ctrl+W closes as Ctrl+Q does" {
+    let same = make("x")
+    assert press(mut same, "\x17") == .Quit
+    let a = make("x")
+    let _ = press(mut a, "y")
+    assert press(mut a, "\x17") == .Continue
+    assert press(mut a, "\x17") == .Quit
+}
