@@ -31,6 +31,8 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
 | `--no-numbers` | No line numbers |
+| `--no-map` | No column that maps errors and bookmarks |
+| `--line-color=RRGGBB` | The colour behind the line of the cursor; none when it is not given |
 
 A file that already indents with tabs gets tabs whatever the options say. The path is always the last argument.
 
@@ -56,6 +58,10 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | Ctrl+A | Select all |
 | Ctrl+D | Duplicate the selected lines |
 | Tab, Shift+Tab | Indent, outdent |
+| Ctrl+/ | Comment or uncomment the selected lines, as the language of the file does |
+| Alt+Up, Alt+Down | Move the selected lines |
+| F4 | A `.csv` or `.tsv` file as a table, up to 10,000 rows. Enter goes to the row in the file, F4 or Esc goes back |
+| F5 | Lay out JSON with one value per line. Numbers and strings stay as they were written |
 | Arrows, Home, End, PgUp, PgDn | Move; with Shift, select |
 | Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Word and document movement |
 | Delete, Ctrl+Delete | Delete a character or a word forward |
@@ -76,9 +82,10 @@ Code is highlighted according to the file name, or else its first lines; `.txt`,
 
 ## Files
 
-- Files of at most 10 MB are edited, and must be UTF-8: any other encoding is refused and left untouched.
-- A bigger file opens read-only at its end. 1 MB of it is in memory at a time, and the window follows the cursor. Finding, going to a line or time and listing lines read the whole file; the editor does not answer meanwhile (about 4 seconds per GB here).
-- A save writes a temporary file beside the target and renames it over it. A symbolic link is followed.
+- Files of at most 10 MB are opened whole, and must be UTF-8: any other encoding is refused and left untouched.
+- A bigger file opens at its end. 1 MB of it is in memory at a time, and the window follows the cursor. With changes the window stays where it is until you save or undo them. Finding, going to a line or time and listing lines read the whole file; the editor does not answer meanwhile (about 4 seconds per GB here).
+- Saving a part of a big file writes it in the file itself, and moves what comes after if the length changed: up to the whole file is written again, and stopping it halfway damages it. It is refused if that part changed on disk meanwhile. A part with bytes that are not UTF-8, or with both kinds of line breaks, is read-only.
+- Saving any other file writes a temporary file beside the target and renames it over it. A symbolic link is followed.
 - CRLF and LF are kept, as is a byte order mark. A file that mixes both is warned about, and saving writes CRLF everywhere.
 - A read-only file is not replaced. On Linux the new file keeps the permissions of the old one.
 - If the file changed on disk since it was read, the first Ctrl+S only warns.

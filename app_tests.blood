@@ -354,3 +354,26 @@ test "Ctrl+W closes as Ctrl+Q does" {
     assert press(mut a, "\x17") == .Continue
     assert press(mut a, "\x17") == .Quit
 }
+
+test "comments and lines that move" {
+    let a = App.new("a\nb\n", "t.py")
+    a.resize(40, 8)
+    let _ = press(mut a, "\x1f")
+    assert a.ed.text() == "# a\nb\n"
+    let _ = press(mut a, "\x1f\x1b[1;3B")
+    assert a.ed.text() == "b\na\n"
+    let _ = press(mut a, "\x1b[1;3A")
+    assert a.ed.text() == "a\nb\n"
+    let plain = make("a")
+    let _ = press(mut plain, "\x1f")
+    assert plain.ed.text() == "a" && !plain.message.is_empty()
+}
+
+test "a colour behind the line of the cursor" {
+    let a = make("a\nb")
+    assert !screen(a).contains("[48;")
+    a.style.tint = .Some(0x102030)
+    let rows = render_rows(a)
+    assert rows[0].contains("\x1b[48;2;16;32;48m\x1b[K") && rows[0].contains("\x1b[49m")
+    assert !rows[1].contains("[48;")
+}

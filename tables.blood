@@ -1,0 +1,222 @@
+/// Laying out JSON, and files of rows (CSV, TSV) as a table. No IO.
+namespace edit
+
+/// Columns that a cell takes at most.
+const MAX_CELL: u64 = 40
+
+/// `text` with one value per line and two spaces per level. Numbers and strings stay as they were
+/// written. Fails with where the first mistake is.
+pub fn pretty_json(text: str) -> str fails { Refused } {
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let c = std.json.Cursor.new(b)
+    try {
+        c.skip_value()?
+    } catch {
+        std.json.Bad { at, .. } => fail Refused { why: "Not valid JSON: line ${line_of(b, std.num.min(at, b.len)) + 1}" },
+    }
+    let rest = blank_end(b, c.offset())
+    if rest < b.len {
+        fail Refused { why: "Not valid JSON: line ${line_of(b, rest) + 1}" }
+    }
+    let out = std.bytes.Bytes.with_capacity(b.len * 2)
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < b.len {
+        let ch = b[i]
+        if ch == '"' {
+            let end = i + 1
+            while b[end] != '"' {
+                end += if b[end] == '\\' { 2 } else { 1 }
+            }
+            out.push_bytes(b[i..end + 1])
+            i = end + 1
+            continue
+        }
+        if ch == '{' || ch == '[' {
+            out.push_byte(ch)
+            let next = blank_end(b, i + 1)
+            if b[next] == '}' || b[next] == ']' {
+                out.push_byte(b[next])
+                i = next + 1
+                continue
+            }
+            depth += 1
+            new_line(mut out, depth)
+        } else if ch == '}' || ch == ']' {
+            depth -= 1
+            new_line(mut out, depth)
+            out.push_byte(ch)
+        } else if ch == ',' {
+            out.push_byte(ch)
+            new_line(mut out, depth)
+        } else if ch == ':' {
+            out.push_str(": ")
+        } else if !is_json_blank(ch) {
+            out.push_byte(ch)
+        }
+        i += 1
+    }
+    if text.ends_with("\n") {
+        out.push_str("\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn is_json_blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+fn blank_end(b: [u8], from: u64) -> u64 {
+    let i = from
+    while i < b.len && is_json_blank(b[i]) {
+        i += 1
+    }
+    i
+}
+
+fn new_line(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_str("\n")
+    push_spaces(mut out, depth * 2)
+}
+
+/// What separates the cells of a file with this name; `None` when it is not one of rows.
+pub fn separator_of(name: str) -> Option<u8> {
+    let low = fold_ascii(name)
+    if low.ends_with(".csv") { .Some(',') } else if low.ends_with(".tsv") { .Some('\t') } else { .None }
+}
+
+struct Record {
+    /// Where it starts in the text.
+    at: u64
+    cells: Vec<str>
+}
+
+/// The first `limit` rows of `text`, as RFC 4180 has them: a cell between quotes can hold the
+/// separator, line breaks and, doubled, quotes. Empty lines are left out.
+fn records(text: str, separator: u8, limit: u64) -> Vec<Record> {
+    let bytes = std.bytes.of_str(text)
+    let b = bytes.view_of()
+    let out: Vec<Record> = []
+    let i: u64 = 0
+    while i < b.len && out.len() < limit {
+        if b[i] == '\n' {
+            i += 1
+            continue
+        }
+        let row = Record { at: i, cells: [] }
+        loop {
+            let cell = std.bytes.Bytes.new()
+            let quoted = i < b.len && b[i] == '"'
+            if quoted {
+                i += 1
+            }
+            while i < b.len {
+                let c = b[i]
+                if quoted && c == '"' {
+                    if i + 1 < b.len && b[i + 1] == '"' {
+                        i += 1
+                    } else {
+                        quoted = false
+                        i += 1
+                        continue
+                    }
+                } else if !quoted && (c == separator || c == '\n') {
+                    break
+                }
+                cell.push_byte(if c == '\n' || c == '\t' { ' ' } else { c })
+                i += 1
+            }
+            row.cells.push(std.text.from_utf8_lossy(cell.view_of()).trim().clone())
+            if i >= b.len || b[i] == '\n' {
+                i += 1
+                break
+            }
+            i += 1
+        }
+        out.push(move row)
+    }
+    out
+}
+
+/// `text` as lines with their columns one under the other, and where each row starts in it.
+fn table_of(text: str, separator: u8) -> (str, Vec<u64>) {
+    let rows = records(text, separator, MAX_HITS)
+    let widths: Vec<u64> = []
+    for row in rows {
+        for i in 0..row.cells.len() {
+            let width = std.num.min(column_of(row.cells[i], 0, row.cells[i].len()), MAX_CELL)
+            if i < widths.len() { widths[i] = std.num.max(widths[i], width) } else { widths.push(width) }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    let at: Vec<u64> = []
+    for row in rows {
+        if !at.is_empty() {
+            out.push_str("\n")
+        }
+        at.push(row.at)
+        for i in 0..row.cells.len() {
+            let cell = row.cells[i]
+            let whole = column_of(cell, 0, cell.len())
+            if whole > MAX_CELL {
+                let cut = offset_at_column(cell, 0, cell.len(), MAX_CELL - 1)
+                out.push_str(cell[0..cut])
+                out.push_str("…")
+                whole = column_of(cell, 0, cut) + 1
+            } else {
+                out.push_str(cell)
+            }
+            if i + 1 < row.cells.len() {
+                push_spaces(mut out, widths[i] - whole)
+                out.push_str(" │ ")
+            }
+        }
+    }
+    (std.text.from_utf8_lossy(out.view_of()), at)
+}
+
+/// The rows of `base` as a read-only table, on the row of its cursor. `None` without any.
+pub fn App.table(base: App, separator: u8) -> Option<App> {
+    let (text, at) = table_of(base.ed.text(), separator)
+    if at.is_empty() {
+        return .None
+    }
+    let t = App.new(text, "table.txt")
+    let more: str = if at.len() == MAX_HITS { "the first " } else { "" }
+    t.name = "$more${at.len()} rows of ${base.name}"
+    t.place = "Enter: go to it  Esc: back "
+    let here: u64 = 0
+    while here + 1 < at.len() && at[here + 1] <= base.ed.cursor() {
+        here += 1
+    }
+    t.hits = move at
+    t.read_only = true
+    t.numbered = false
+    t.style.tint = base.style.tint
+    t.resize(base.cols, base.rows)
+    t.go_to_line(here)
+    t.centre()
+    .Some(t)
+}
+
+/// Lays out the whole file; one undo takes it back.
+fn App.lay_out_json(mut a: App) {
+    if a.big || a.read_only {
+        a.message = "Only a file that can be edited whole can be laid out"
+        return
+    }
+    try {
+        let old = a.ed.text()
+        let made = pretty_json(old)?
+        if made == old {
+            a.message = "It was laid out already"
+            return
+        }
+        a.ed.select_all()
+        a.ed.insert(made)
+        a.ed.set_cursor(0)
+        a.goal = .None
+        a.message = "JSON laid out: Ctrl+Z takes it back"
+    } catch {
+        Refused { why } => a.message = why.clone(),
+    }
+}

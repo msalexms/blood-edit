@@ -55,7 +55,9 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
             app.message = ""
         }
         view.serve(mut app)
-        if action == .Save {
+        if action == .Save && view.big is .Some(_) {
+            view.save_part(mut app, doc.trim)
+        } else if action == .Save {
             save(mut app, mut doc, mut overwrite)
         } else {
             // Only a Ctrl+S right after the warning overwrites.
@@ -142,7 +144,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] <path>")
         return 1
     }
     let path = options.path.clone()

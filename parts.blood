@@ -1,0 +1,80 @@
+/// Saving a part of a file too big to have whole: the rest of it is left as it is.
+namespace edit
+
+const SHIFT: u64 = 1048576
+
+/// Puts `data` in the place of the `old` bytes at `start` of `path`, moving what comes after when
+/// the length changes, and gives the new size. It is done on the file itself: a copy of one of
+/// this size could take minutes or not fit.
+pub fn splice(path: str, start: u64, old: u64, data: [u8]) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.ReadWrite)?
+    defer std.sys.close_quiet(move fd)
+    let total = std.sys.Fs.size(fd)?
+    let from = std.num.min(start + old, total)
+    let to = start + data.len
+    let tail = total - from
+    if from != to {
+        let piece = std.bytes.Bytes.new()
+        let done: u64 = 0
+        while done < tail {
+            let n = std.num.min(SHIFT, tail - done)
+            // Growing goes from the end back, so that nothing is written over before it is read.
+            let at = if to > from { tail - done - n } else { done }
+            piece.clear()
+            if std.sys.Fs.read_at(fd, from + at, n, mut piece)? != n {
+                fail std.sys.io(std.sys.IoKind.Invalid, path)
+            }
+            let _ = std.sys.Fs.write_at(fd, to + at, piece.view_of())?
+            done += n
+        }
+    }
+    let _ = std.sys.Fs.write_at(fd, start, data)?
+    if to + tail < total {
+        std.sys.Fs.truncate(fd, to + tail)?
+    }
+    std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+    to + tail
+}
+
+/// Saves the part of a big file that is on hand.
+pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs } {
+    if v.under.is_some() || app.read_only {
+        app.message = "Read only"
+        return
+    }
+    if !app.ed.is_dirty() {
+        app.message = "No changes to save"
+        return
+    }
+    let .Some(b) = v.big else { return }
+    // What comes after it may have grown meanwhile, but this part has to be the one that was read.
+    if read_piece(v.path, b.start, b.raw.len()).view_of() != b.raw.view_of() {
+        app.message = "This part of the file changed on disk: not saved"
+        return
+    }
+    let text = if trim { app.ed.prepare_save(true, false) } else { app.ed.to_text() }
+    let data = std.bytes.of_str(text)
+    try {
+        let total = splice(std.sys.Fs.resolve(v.path)?, b.start, b.raw.len(), data.view_of())?
+        v.big = .Some(Big { total, start: b.start, end: b.start + data.len(), lines: line_starts(data.view_of(), b.start), raw: data.clone() })
+        app.scroll_to_cursor()
+        app.ed.mark_saved()
+        app.message = "Saved"
+    } catch {
+        std.sys.IoError { kind, .. } => app.message = "cannot save: $kind",
+    }
+}
+
+/// Where each line of `b` starts in a file that has it at `base`.
+fn line_starts(b: [u8], base: u64) -> Vec<u64> {
+    let out: Vec<u64> = [base]
+    let p: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(b, p, b.len, '\n')
+        if end >= b.len {
+            return out
+        }
+        p = end + 1
+        out.push(base + p)
+    }
+}

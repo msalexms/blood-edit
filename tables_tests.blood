@@ -1,0 +1,56 @@
+namespace edit
+
+fn laid(s: str) -> str {
+    try { pretty_json(s)? } catch { Refused { why } => why.clone() }
+}
+
+test "json is laid out" {
+    assert laid("{\"a\":[1, 2.50,{}],\"b\" : \"x, {\\\" y\",\n\"c\":[ ],\"d\":null}\n") == "{\n  \"a\": [\n    1,\n    2.50,\n    {}\n  ],\n  \"b\": \"x, {\\\" y\",\n  \"c\": [],\n  \"d\": null\n}\n"
+    assert laid(" 12345678901234567890 ") == "12345678901234567890"
+    let once = laid("[{\"k\":[[1],[2]]}]")
+    assert laid(once) == once
+}
+
+test "what is not json is told where" {
+    assert laid("{\n\"a\": 1,\n}") == "Not valid JSON: line 3"
+    assert laid("[1] 2") == "Not valid JSON: line 1"
+    assert laid("").starts_with("Not valid JSON")
+    assert laid("{'a': 1}").starts_with("Not valid JSON")
+}
+
+test "F5 lays the file out and can be undone" {
+    let a = App.new("{\"a\":1}", "a.json")
+    a.resize(60, 8)
+    let _ = press(mut a, "\x1b[15~")
+    assert a.ed.text() == "{\n  \"a\": 1\n}"
+    assert a.ed.is_dirty()
+    let _ = press(mut a, "\x1a")
+    assert a.ed.text() == "{\"a\":1}"
+    let _ = press(mut a, "x\x1b[15~")
+    assert a.message.starts_with("Not valid JSON")
+}
+
+test "rows as a table" {
+    let (text, at) = table_of("name,n\n\"a, \"\"b\"\"\",1\n\nñu,\"two\nlines\"\n", ',')
+    assert text == "name   │ n\na, \"b\" │ 1\nñu     │ two lines"
+    assert at.len() == 3 && at[0] == 0 && at[1] == 7 && at[2] == 21
+    let (cut, _) = table_of("${times("x", 60)}\ty", '\t')
+    assert cut == "${times("x", 39)}… │ y"
+    assert separator_of("C:/A/B.CSV") == .Some(',')
+    assert separator_of("b.txt") is .None
+}
+
+test "F4 shows the table and goes to a row" {
+    provide { std.sys.SystemFs } {
+        let a = App.new("a,b\n1,2\n3,4\n", "t.csv")
+        a.resize(60, 8)
+        let v = View.new("t.csv", .None)
+        feed(mut v, mut a, "\x1b[B\x1bOS")
+        assert a.name == "3 rows of t.csv"
+        assert a.cursor_line() == 1
+        feed(mut v, mut a, "\x1b[B\r")
+        assert here(a) == "3,4"
+        feed(mut v, mut a, "\x1bOS\x1bOS")
+        assert a.name == "t.csv" && !a.read_only
+    }
+}

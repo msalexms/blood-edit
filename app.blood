@@ -35,6 +35,8 @@ pub enum Want {
     Edge(bool)
     /// Start or stop showing what is added to the file.
     Follow
+    /// The rows of a CSV or TSV file as a table.
+    Table
     /// The next or previous line of a level outside the window of a big file.
     Level(u8, bool)
 }
@@ -153,6 +155,7 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
     r.hits = move hits
     r.read_only = true
     r.numbered = false
+    r.style.tint = base.style.tint
     r.resize(base.cols, base.rows)
     r
 }
@@ -238,7 +241,10 @@ pub fn App.handle(mut a: App, key: Key) -> Action {
     if a.mode is .Edit {
         if !a.jump_key(key) {
             let old: str = if a.books.is_empty() { "" } else { a.ed.text() }
-            action = if a.read_only { a.view_key(key) } else { a.edit_key(key) }
+            action = if key is .Move(dir, ctrl, shift) && a.big && ctrl && !shift && (dir == .Home || dir == .End) {
+                a.want = .Edge(dir == .End)
+                Action.Continue
+            } else if a.read_only { a.view_key(key) } else { a.edit_key(key) }
             if !a.books.is_empty() {
                 a.move_books(old)
             }
@@ -253,11 +259,7 @@ pub fn App.handle(mut a: App, key: Key) -> Action {
 /// Keys of a read-only view: moving, copying and searching.
 fn App.view_key(mut a: App, key: Key) -> Action {
     if key is .Move(dir, ctrl, shift) {
-        if a.big && ctrl && !shift && (dir == .Home || dir == .End) {
-            a.want = .Edge(dir == .End)
-        } else {
-            a.move_key(dir, ctrl, shift)
-        }
+        a.move_key(dir, ctrl, shift)
         return .Continue
     }
     a.goal = .None
@@ -297,6 +299,7 @@ fn App.edit_key(mut a: App, key: Key) -> Action {
     match key {
         .Char(s) => a.ed.insert(s),
         .Paste(s) => a.ed.insert(s),
+        .AltMove(up) => { let _ = if up { a.ed.move_lines_up() } else { a.ed.move_lines_down() } },
         .Enter => a.ed.newline(),
         .Tab => { let _ = a.ed.indent() },
         .BackTab => { let _ = a.ed.outdent() },
@@ -357,6 +360,13 @@ fn App.command(mut a: App, c: u8) -> Action {
         a.open_prompt(.Filter)
     } else if c == 't' {
         a.want = .Follow
+    } else if c == '/' {
+        let mark = a.syntax.comment()
+        if mark.is_empty() {
+            a.message = "This kind of file has no line comments"
+        } else {
+            let _ = a.ed.toggle_comment(mark)
+        }
     }
     .Continue
 }
@@ -481,6 +491,7 @@ fn App.prompt_key(mut a: App, key: Key) {
         },
         .Tab => {},
         .BackTab => {},
+        .AltMove(_) => {},
         .Delete(_) => {},
         .Escape => {},
         .F(_, _, _) => {},

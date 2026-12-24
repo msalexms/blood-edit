@@ -28,6 +28,7 @@ pub fn render_rows(a: App) -> Vec<str> {
     while row < a.text_rows() {
         let out = std.bytes.Bytes.new()
         if more {
+            let tint: str = if line == here { tint_of(a.style.tint) } else { "" }
             if gutter > 0 {
                 // The number is on the first row of its line, and brighter on the line of the cursor.
                 let label: str = if part == 0 { "${line + 1}" } else { "" }
@@ -36,6 +37,11 @@ pub fn render_rows(a: App) -> Vec<str> {
                 out.push_str(label)
                 out.push_str(if a.books.contains(line) { "\x1b[22;34m▌" } else { " " })
                 out.push_str(RESET)
+            }
+            if !tint.is_empty() {
+                // Erasing paints what is left of the row too.
+                out.push_str(tint)
+                out.push_str("\x1b[K")
             }
             let end = line_end(b, at)
             let spans = a.syntax.spans(line, text[at..end])
@@ -48,6 +54,9 @@ pub fn render_rows(a: App) -> Vec<str> {
                 push_line(mut out, text, at, end, spans, from, if next { column_of(text, at, parts[part + 1]) - from } else { width + 1 }, sel_from, sel_to)
             } else {
                 push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to)
+            }
+            if !tint.is_empty() {
+                out.push_str("\x1b[49m")
             }
             if next {
                 part += 1
@@ -76,6 +85,12 @@ pub fn render_rows(a: App) -> Vec<str> {
         rows.push(message_row(a))
     }
     rows
+}
+
+/// Puts a colour behind the text; empty for none.
+fn tint_of(tint: Option<u32>) -> str {
+    let .Some(c) = tint else { return "" }
+    "\x1b[48;2;${c >> 16};${(c >> 8) & 255};${c & 255}m"
 }
 
 /// Columns `left..left + width` of the line `from..to`, coloured by `spans` (offsets within

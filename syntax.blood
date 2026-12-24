@@ -46,6 +46,16 @@ pub fn Syntax.new(name: str, source: str) -> Syntax {
     Syntax { lang: highlight.detect(name, source), seen: "", marks: [] }
 }
 
+/// What starts a comment that ends with its line; empty when nothing does.
+pub fn Syntax.comment(s: Syntax) -> str {
+    match s.lang {
+        .Rust | .JavaScript | .Go | .C | .Java | .Php | .Blood => "//",
+        .Python | .Toml | .Yaml | .Shell | .Ini | .Nginx | .Dockerfile | .Make | .Generic => "#",
+        .Sql | .Lua => "--",
+        _ => "",
+    }
+}
+
 /// Makes the states of the lines up to `last` current for `text`.
 pub fn Syntax.sync(mut s: Syntax, text: str, last: u64) {
     if !s.lang.is_stateful() {

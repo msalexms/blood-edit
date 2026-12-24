@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Files over 10 MB can be edited: the part on the screen is changed and saved in its place, and the rest of the file stays as it is.
+- F5 lays out JSON, keeping numbers and strings as they were written.
+- F4 shows a CSV or TSV file as a table. Enter goes to the row in the file.
+- Ctrl+/ comments and uncomments lines, and Alt+Up and Alt+Down move them.
+- `--line-color=RRGGBB` puts a colour behind the line of the cursor, and `--no-map` leaves out the column of errors and bookmarks.
+
 ## 0.10.1
 
 - The place of a file is kept also when it moved because of another editor.

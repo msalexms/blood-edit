@@ -8,6 +8,7 @@ fn bytes_of(s: str) -> std.bytes.Bytes {
 
 fn show_key(k: Key) -> str {
     match k {
+        .AltMove(up) => if up { "alt:up" } else { "alt:down" },
         .Char(s) => "char:$s",
         .Paste(s) => "paste:$s",
         .Ctrl(c) => "ctrl:${c.to_u64()}",

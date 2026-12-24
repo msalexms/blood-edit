@@ -29,8 +29,10 @@ pub enum Key {
     Char(str)
     /// A bracketed paste, with `\n` line breaks.
     Paste(str)
-    /// Ctrl with a letter, given in lower case. Ctrl+H arrives as byte 8.
+    /// Ctrl with a letter, given in lower case, or with `/`. Ctrl+H arrives as byte 8.
     Ctrl(u8)
+    /// Alt with an arrow up or, when false, down.
+    AltMove(bool)
     Enter
     Tab
     BackTab
@@ -77,6 +79,10 @@ pub fn decode_one(b: [u8]) -> Step {
     }
     if c >= 1u8 && c <= 26u8 {
         return step(1, .Some(Key.Ctrl(c + 96u8)))
+    }
+    // Terminals send the same for Ctrl+/ and Ctrl+_.
+    if c == 31u8 {
+        return step(1, .Some(Key.Ctrl('/')))
     }
     if c < 32u8 {
         return step(1, .None)
@@ -245,6 +251,9 @@ fn decode_csi(b: [u8]) -> Step {
     let ctrl = mods & 4 != 0
     if last == 'Z' {
         return step(used, .Some(Key.BackTab))
+    }
+    if mods == 2 && (last == 'A' || last == 'B') {
+        return step(used, .Some(Key.AltMove(last == 'A')))
     }
     if last != '~' {
         return step(used, cursor_key(last, ctrl, shift))

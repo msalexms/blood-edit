@@ -108,7 +108,7 @@ pub fn App.sync_levels(mut a: App) {
 /// Columns of the map: 1 when there is something to show that doesn't fit on the screen.
 pub fn App.map_width(a: App) -> u64 {
     let any = !a.books.is_empty() || a.levels.worst != NO_LEVEL
-    if any && a.cols >= 20 && a.ed.line_count() > a.text_rows() { 1 } else { 0 }
+    if any && a.style.map && a.cols >= 20 && a.ed.line_count() > a.text_rows() { 1 } else { 0 }
 }
 
 /// The lines that row `row` of the map stands for.
@@ -155,6 +155,10 @@ fn App.jump_key(mut a: App, key: Key) -> bool {
                 a.toggle_book(a.cursor_line())
             } else if n == 2 {
                 a.go_to_book(!shift)
+            } else if n == 5 {
+                a.lay_out_json()
+            } else if n == 4 {
+                a.want = if a.hits.is_empty() { Want.Table } else { Want.Back }
             } else if n == 9 {
                 a.style.wrap = !a.style.wrap
                 a.left = 0

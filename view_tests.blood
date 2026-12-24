@@ -117,8 +117,10 @@ test "a big file is seen through a window" {
         assert here(a).starts_with("      8  ")
         feed(mut v, mut a, "\x1b[B\r")
         assert here(a).contains(" line 50007 ")
-        feed(mut v, mut a, "x")
-        assert a.message == "Read only"
+        // With changes it stays here until they are saved or undone.
+        feed(mut v, mut a, "x\x1b[19~")
+        assert a.message.starts_with("Save first")
+        feed(mut v, mut a, "\x1a")
         // Errors past the window, both ways.
         feed(mut v, mut a, "\x1b[19~")
         assert here(a).ends_with(" ERROR number 180007")

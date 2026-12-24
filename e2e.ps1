@@ -57,6 +57,7 @@ function Test-Edit([string]$name, $before, [string]$keys, $after, [int]$code = 0
 
 try {
     Test-Edit 'type and save CRLF' $utf8.GetBytes("one`r`ntwo`r`n") 'zero\r^S^Q' $utf8.GetBytes("zero`r`none`r`ntwo`r`n")
+    Test-Edit 'JSON is laid out' $utf8.GetBytes('{"a":[1.0]}') '\e[15~^S^Q' $utf8.GetBytes("{`n  `"a`": [`n    1.0`n  ]`n}") 0 '.json'
     Test-Edit 'LF stays LF' $utf8.GetBytes("a`nb`n") '\e[F!^S^Q' $utf8.GetBytes("a!`nb`n")
     Test-Edit 'new file, UTF-8' $null "h$([char]0xF1) $([char]0x6F22)^S^Q" $utf8.GetBytes("h$([char]0xF1) $([char]0x6F22)")
     Test-Edit 'bracketed paste' $utf8.GetBytes('') '\e[200~x\r\ny\e[201~^S^Q' $utf8.GetBytes("x`ny")
@@ -82,7 +83,7 @@ try {
     $bad = [byte[]](0x61, 0xFF, 0x0A)
     Test-Edit 'invalid UTF-8 refused' $bad 'x^S^Q' $bad 1
     $big = New-Object byte[] (10MB + 1)
-    Test-Edit 'over 10 MB is only looked at' $big 'x^S^Q' $big 0
+    Test-Edit 'over 10 MB is edited where it is' $big 'x^S^Q' ($big + [byte]0x78) 0
     $log = [Text.StringBuilder]::new()
     for ($i = 0; $i -lt 200000; $i++) { [void]$log.Append("line $i some padding to make the file big enough to need a window`n") }
     $log = $utf8.GetBytes($log.ToString())
@@ -116,7 +117,7 @@ try {
     Confirm-Case 'read-only file is not replaced' ([IO.File]::ReadAllText($ro) -eq 'locked' -and $r.Out.Contains('cannot save') -and $r.Code -eq 2)
     Set-ItemProperty $ro IsReadOnly $false
 
-    $leftovers = @(Get-ChildItem $dir -File | Where-Object { $_.Extension -notin '.txt', '.rs', '.blood' })
+    $leftovers = @(Get-ChildItem $dir -File | Where-Object { $_.Extension -notin '.txt', '.rs', '.blood', '.json' })
     Confirm-Case 'no temporary files left' ($leftovers.Count -eq 0) ($leftovers.Name -join ' ')
 } finally {
     Remove-Item -Recurse -Force $dir

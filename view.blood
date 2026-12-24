@@ -23,11 +23,13 @@ struct Big {
     end: u64
     /// Where each line of the window starts in the file.
     lines: Vec<u64>
+    /// The window as it is in the file.
+    raw: Vec<u8>
 }
 
 pub fn View.new(path: str, size: Option<u64>) -> View {
     let big: Option<Big> = match size {
-        .Some(total) => .Some(Big { total, start: 0, end: 0, lines: Vec.new<u64>() }),
+        .Some(total) => .Some(Big { total, start: 0, end: 0, lines: Vec.new<u64>(), raw: [] }),
         .None => .None,
     }
     View { path: path.clone(), big: move big, under: .None, size: 0 }
@@ -37,7 +39,6 @@ pub fn View.new(path: str, size: Option<u64>) -> View {
 pub fn View.start(mut v: View, mut app: App) needs { std.sys.Fs } {
     if v.big is .Some(b) {
         app.big = true
-        app.read_only = true
         app.numbered = false
         v.load(mut app, b.total, app.text_rows())
         v.tell_place(mut app)
@@ -60,6 +61,14 @@ pub fn View.hides_changes(v: View) -> bool {
 /// Does what the last key asked for.
 pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
     let want = std.mem.replace(mut app.want, Want.Nothing)
+    // Another part of the file would take the place of the changes.
+    if v.big is .Some(_) && v.under.is_none() && app.ed.is_dirty() {
+        if !(want is .Nothing) {
+            app.message = "Save first (Ctrl+S): only this part of the file is on hand"
+        }
+        v.tell_place(mut app)
+        return
+    }
     match want {
         .Nothing => v.follow_cursor(mut app),
         .Filter(query) => v.filter(mut app, query),
@@ -82,6 +91,7 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
         .Find(forward) => v.find(mut app, forward),
         .Goto(text) => v.goto(mut app, text),
         .Follow => v.follow(mut app),
+        .Table => v.table(mut app),
         .Level(level, forward) => v.find_level(mut app, level, forward),
     }
     v.tell_place(mut app)
@@ -90,7 +100,7 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
 fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
     if app.following {
         app.following = false
-        app.read_only = v.big is .Some(_)
+        app.read_only = v.big is .Some(b) && !v.is_exact(app, b)
         app.place = ""
         app.message = "No longer following the file"
     } else if app.ed.is_dirty() {
@@ -133,7 +143,7 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
         app.ed.set_cursor(app.ed.text().len())
         app.scroll_to_cursor()
     } else {
-        v.big = .Some(Big { total: size, start: 0, end: 0, lines: Vec.new<u64>() })
+        v.big = .Some(Big { total: size, start: 0, end: 0, lines: Vec.new<u64>(), raw: [] })
         app.big = true
         app.numbered = false
         v.load(mut app, size, app.text_rows())
@@ -141,6 +151,25 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
     v.size = size
     v.tell_place(mut app)
     true
+}
+
+/// The file as a table, or the reason why not.
+fn View.table(mut v: View, mut app: App) {
+    let .Some(separator) = separator_of(v.path) else {
+        app.message = "Only .csv and .tsv files are shown as a table"
+        return
+    }
+    let .Some(table) = app.table(separator) else {
+        app.message = "There are no rows"
+        return
+    }
+    v.under = .Some(std.mem.replace(mut app, move table))
+}
+
+/// Whether the part on hand can be written back just as it was: not when it has bytes that are
+/// not UTF-8 or both kinds of line breaks.
+fn View.is_exact(v: View, app: App, b: Big) -> bool {
+    std.bytes.of_str(app.ed.to_text()).view_of() == b.raw.view_of()
 }
 
 fn View.back(mut v: View, mut app: App) {
@@ -325,19 +354,10 @@ fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } 
             last = p + 1
         }
     }
-    let lines: Vec<u64> = [from + first]
+    let lines = line_starts(bytes[first..last], from + first)
     let line: u64 = 0
-    let p = first
-    loop {
-        let end = std.bytes.find_byte(bytes, p, last, '\n')
-        if end >= last {
-            break
-        }
-        p = end + 1
-        lines.push(from + p)
-        if p <= here {
-            line = lines.len() - 1
-        }
+    while line + 1 < lines.len() && lines[line + 1] <= from + here {
+        line += 1
     }
     let text = std.text.from_utf8_lossy(bytes[first..last])
     app.show(text, 0, 0)
@@ -345,7 +365,9 @@ fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } 
     let before = std.text.from_utf8_lossy(bytes[lines[line] - from..here])
     let cursor = offset_of_line(std.bytes.of_str(app.ed.text()).view_of(), line) + before.len()
     app.show(text, cursor, row)
-    v.big = .Some(Big { total, start: from + first, end: from + last, lines })
+    let part = Big { total, start: from + first, end: from + last, lines, raw: std.slice.to_vec(bytes[first..last]) }
+    app.read_only = app.following || !v.is_exact(app, part)
+    v.big = .Some(part)
 }
 
 /// The status of a big file: how far the cursor is.
@@ -353,7 +375,7 @@ fn View.tell_place(v: View, mut app: App) {
     if v.under.is_some() {
         return
     }
-    let live: str = if app.following { "following" } else { "read only" }
+    let live: str = if app.following { "following" } else if app.read_only { "read only" } else { "" }
     let .Some(b) = v.big else {
         app.place = if app.following { "following " } else { "" }
         return

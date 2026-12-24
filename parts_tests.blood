@@ -1,0 +1,72 @@
+namespace edit
+
+/// A file of this test only.
+fn scratch(name: str) -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+    "$dir/blood-edit-$name"
+}
+
+/// `text` after putting `data` in the place of `old` bytes at `at`, done on a file.
+fn spliced(text: str, at: u64, old: u64, data: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let path = scratch("splice-test.txt")
+    defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+    let size = splice(path, at, old, std.bytes.of_str(data).view_of())?
+    let out = std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of())
+    assert out.len() == size
+    out
+}
+
+test "a part of a file is replaced and the rest kept" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        try {
+            assert spliced("one two three", 4, 3, "2")? == "one 2 three"
+            assert spliced("one two three", 4, 3, "twenty")? == "one twenty three"
+            assert spliced("one two three", 4, 3, "TWO")? == "one TWO three"
+            assert spliced("one two", 4, 3, "")? == "one "
+            // More than one step each way.
+            let long = "start ${times("0123456789", 250000)} end"
+            assert spliced(long, 0, 5, "S")? == "S${long[5..long.len()]}"
+            assert spliced(long, 0, 5, "beginning")? == "beginning${long[5..long.len()]}"
+        } catch { _ => assert false }
+    }
+}
+
+test "a big file is edited by parts" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        try {
+            let path = scratch("parts-test.log")
+            defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }
+            write_log(path)?
+            let before = std.sys.Fs.read_text(path)?
+            let a = App.new("", path)
+            a.resize(80, 12)
+            let v = View.new(path, big_size(path))
+            v.start(mut a)
+            assert !a.read_only
+            feed(mut v, mut a, "\x07100000\r")
+            assert here(a).contains(" line 99998 ")
+            feed(mut v, mut a, "new ")
+            // The changes are not lost by going elsewhere.
+            feed(mut v, mut a, "\x1b[1;5F")
+            assert a.message.starts_with("Save first")
+            assert here(a).starts_with("new 2026")
+            v.save_part(mut a, false)
+            assert a.message == "Saved" && !a.ed.is_dirty()
+            let after = std.sys.Fs.read_text(path)?
+            assert after.len() == before.len() + 4
+            let at = std.bytes.find(std.bytes.of_str(after).view_of(), 0, after.len(), std.bytes.of_str("new 2026").view_of())
+            assert after == "${before[0..at]}new ${before[at..before.len()]}"
+            // Again, and from there to the end.
+            feed(mut v, mut a, "\x7f\x7f\x7f\x7f")
+            v.save_part(mut a, false)
+            feed(mut v, mut a, "\x1b[1;5F")
+            assert std.sys.Fs.read_text(path)? == before
+            // Somebody else wrote there.
+            feed(mut v, mut a, "x")
+            std.sys.Fs.write(path, std.bytes.of_str("${before[0..before.len() - 3]}!!!"))?
+            v.save_part(mut a, false)
+            assert a.message.contains("not saved")
+        } catch { _ => assert false }
+    }
+}
