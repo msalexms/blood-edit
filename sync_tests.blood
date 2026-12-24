@@ -1,0 +1,76 @@
+namespace edit
+
+fn small_log(minute: str) -> str {
+    "2026-12-17 06:$minute:00 one\n2026-12-17 06:$minute:10 two\n2026-12-17 06:$minute:20 three\nno time\n2026-12-17 06:$minute:30 four\n"
+}
+
+/// Types `s` in one editor, as the program does.
+fn lead_with(mut s: Sync, mut v: View, mut a: App, keys: str) needs { std.sys.Fs } {
+    feed(mut v, mut a, keys)
+    s.lead(a)
+}
+
+test "two logs move together by time" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let file = "$dir/blood-edit-sync-test.txt"
+        defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }
+        try { std.sys.Fs.remove(file)? } catch { _ => {} }
+        let (a, va, sa) = (App.new(small_log("55"), "a.log"), View.new("a.log", .None), Sync.new(file))
+        let (b, vb, sb) = (App.new(small_log("55"), "b.log"), View.new("b.log", .None), Sync.new(file))
+        a.resize(100, 10)
+        b.resize(100, 10)
+        // Until somebody asks for it nothing moves.
+        lead_with(mut sa, mut va, mut a, "\x1b[B")
+        assert !sb.obey(mut vb, mut b) && here(b).ends_with("one")
+        sa.toggle(mut a)
+        assert sa.on && sb.obey(mut vb, mut b) && sb.on
+        assert here(b).ends_with("two")
+        lead_with(mut sa, mut va, mut a, "\x1b[B")
+        assert sb.obey(mut vb, mut b) && here(b).ends_with("three")
+        // It doesn't answer back, nor go round.
+        assert !sa.obey(mut va, mut a) && !sb.obey(mut vb, mut b)
+        // The other one can lead too. A line without a time moves nobody.
+        lead_with(mut sb, mut vb, mut b, "\x1b[B")
+        assert !sa.obey(mut va, mut a) && here(a).ends_with("three")
+        lead_with(mut sb, mut vb, mut b, "\x1b[B")
+        assert sa.obey(mut va, mut a) && here(a).ends_with("four")
+        // One stops it for both.
+        sb.toggle(mut b)
+        assert sa.obey(mut va, mut a) && !sa.on
+        lead_with(mut sa, mut va, mut a, "\x1b[1;5H")
+        assert !sb.obey(mut vb, mut b) && here(b).ends_with("four")
+    }
+}
+
+test "logs whose lines have other times" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let file = "$dir/blood-edit-sync-test-2.txt"
+        defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }
+        let (a, sa) = (App.new("2026-12-17 06:55:12 here\n", "a.log"), Sync.new(file))
+        let (b, vb, sb) = (App.new(small_log("55"), "b.log"), View.new("b.log", .None), Sync.new(file))
+        a.resize(100, 10)
+        b.resize(100, 10)
+        sa.toggle(mut a)
+        // The first line at or after that time, and landing there tells nobody.
+        assert sb.obey(mut vb, mut b) && here(b).ends_with("three")
+        sb.lead(b)
+        assert sb.last == "17/12/2026 06:55:12"
+        // While something is being typed it waits.
+        feed(mut vb, mut b, "\x06")
+        a.ed.set_cursor(0)
+        sa.tell("17/12/2026 06:55:00")
+        assert !sb.obey(mut vb, mut b)
+        feed(mut vb, mut b, "\x1b")
+        assert sb.obey(mut vb, mut b) && here(b).ends_with("one")
+    }
+}
+
+test "without a file to share it says how" {
+    provide { std.sys.SystemFs } {
+        let (a, s) = (App.new("x", "a.log"), Sync.new(""))
+        s.toggle(mut a)
+        assert !s.on && a.message.contains("--sync=FILE")
+    }
+}

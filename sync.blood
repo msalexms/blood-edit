@@ -1,0 +1,89 @@
+/// Several editors on the same moment, for `--sync=FILE`: when the cursor of one lands on a line
+/// of a log with another time, the others go to theirs. What they share is `FILE`: empty or missing
+/// while nobody asked for it, else the last moment, or `on` before there is one.
+namespace edit
+
+const ON: str = "on"
+
+pub struct Sync {
+    file: str
+    on: bool
+    /// What `FILE` said when it was last read or written here.
+    last: str
+    /// The moment under the cursor when it was last looked at.
+    here: str
+}
+
+pub fn Sync.new(file: str) -> Sync {
+    Sync { file: file.clone(), on: false, last: "", here: "" }
+}
+
+/// Starts or stops it, in every editor that shares the file.
+pub fn Sync.toggle(mut s: Sync, mut app: App) needs { std.sys.Fs } {
+    if s.file.is_empty() {
+        app.message = "To move several logs together, start the editors with --sync=FILE"
+        return
+    }
+    s.on = !s.on
+    s.here = moment(app)
+    s.tell(if !s.on { "" } else if s.here.is_empty() { ON } else { s.here.clone() })
+    app.message = if s.on { "Moving with the other logs by time: F6 stops" } else { "No longer moving with the other logs" }
+}
+
+/// After a key: tells the others where this one is, if it moved to another moment.
+pub fn Sync.lead(mut s: Sync, app: App) needs { std.sys.Fs } {
+    if !s.on {
+        return
+    }
+    let now = moment(app)
+    if now.is_empty() || now == s.here {
+        return
+    }
+    s.here = now.clone()
+    s.tell(now)
+}
+
+/// While nothing is typed: goes where another editor went. Whether the screen changed.
+pub fn Sync.obey(mut s: Sync, mut view: View, mut app: App) -> bool needs { std.sys.Fs } {
+    if s.file.is_empty() {
+        return false
+    }
+    let said: str = read_places(s.file).trim().clone()
+    let changed = s.on == said.is_empty()
+    s.on = !said.is_empty()
+    if said == s.last {
+        return changed
+    }
+    // In the middle of something it waits.
+    if !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() || view.under.is_some() {
+        return changed
+    }
+    s.last = said.clone()
+    let when = logtime.parse_target(said, .None)
+    if when is .None || said == s.here {
+        return changed
+    }
+    app.mode = .GotoLine
+    app.input = said
+    app.submit()
+    view.serve(mut app)
+    app.message = ""
+    s.here = moment(app)
+    true
+}
+
+fn Sync.tell(mut s: Sync, said: str) needs { std.sys.Fs } {
+    s.last = said.clone()
+    try { write_with_mode(s.file, std.bytes.of_str(said).view_of(), if std.os.target() is .Windows { 0 } else { 0o600 })? } catch { _ => {} }
+}
+
+/// The time of the cursor's line as [[logtime.parse_target]] reads it, or nothing.
+fn moment(app: App) -> str {
+    let text = app.ed.text()
+    let b = std.bytes.of_str(text)
+    let at = app.ed.cursor()
+    let .Some(t) = logtime.parse_line(b.view_of()[line_start(b.view_of(), at)..line_end(b.view_of(), at)]) else { return "" }
+    "${digits(t.day)}/${digits(t.month)}/${t.year} ${digits(t.hour)}:${digits(t.minute)}:${digits(t.second)}"
+}
+
+fn digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }

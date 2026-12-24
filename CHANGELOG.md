@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Several logs can move together by time: start the editors with the same `--sync=FILE` and press F6.
+- `--positions=FILE` is kept while reading, not only on leaving, so closing the terminal doesn't lose the line.
+
 ## 0.9.0
 
 - `--positions=FILE` remembers the line on which each file was left, and opens it there again.
