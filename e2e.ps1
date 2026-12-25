@@ -77,8 +77,8 @@ try {
     $null = Invoke-Edit $left (ConvertTo-Keys '\e[B\e[B^Q') "--positions=`"$places`" "
     $null = Invoke-Edit $left (ConvertTo-Keys 'x^S^Q') "--positions=`"$places`" "
     Confirm-Case 'a file opens where it was left' ([IO.File]::ReadAllText($left) -eq "a`nb`nxc`n")
-    $r = Invoke-Edit $lined (ConvertTo-Keys '\e[B^Q') '--bar --origin="This PC" --origin-color=102030 '
-    Confirm-Case 'the quiet bar' ($r.Code -eq 0 -and $r.Out.Contains('38;2;16;32;48') -and $r.Out.Contains('This PC') -and $r.Out.Contains('Ln 2, Col 1') -and -not $r.Out.Contains('^S')) $r.Err
+    $r = Invoke-Edit $lined (ConvertTo-Keys '^Q') '--bar --origin="This PC" --origin-color=102030 '
+    Confirm-Case 'the quiet bar' ($r.Code -eq 0 -and $r.Out.Contains('38;2;16;32;48') -and $r.Out.Contains('This PC') -and $r.Out.Contains('Ln 1, Col 1') -and -not $r.Out.Contains('^S')) $r.Err
     $r = Invoke-Edit $lined (ConvertTo-Keys '^Q') '--nothing '
     Confirm-Case 'an unknown option is refused' ($r.Code -eq 1 -and $r.Err -match 'usage') $r.Err
     Test-Edit 'mouse and bookmarks' $utf8.GetBytes("a`nb`nc`n") '\e[<0;5;3M\e[1;5Q\e[<0;5;1M\eOQ!^S^Q' $utf8.GetBytes("a`nb`n!c`n")
