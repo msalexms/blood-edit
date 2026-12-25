@@ -83,7 +83,7 @@ fn keep_place(places: str, path: str, app: App, mut kept: u64) needs { std.sys.F
 }
 
 /// Runs until Ctrl+Q or the end of input. False when input ended with unsaved changes.
-fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Document, mut sync: Sync, places: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Document, mut sync: Sync, mut mirror: Mirror, places: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let decoder = Decoder.new()
     let chunk = std.bytes.Bytes.new()
     let overwrite = false
@@ -109,7 +109,7 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         if app.following && idle % FOLLOW_TURNS == 0 && view.refresh(mut app, mut doc) {
             redraw = true
         }
-        if keys.len() == 0 && idle % REREAD_TURNS == 0 && view.reread(mut app, mut doc) {
+        if keys.len() == 0 && idle % REREAD_TURNS == 0 && !app.mirrored && view.reread(mut app, mut doc) {
             overwrite = false
             redraw = true
         }
@@ -117,6 +117,12 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
             redraw = true
             // The place is kept a second after moving, whoever did it.
             idle = 0
+        }
+        mirror.tell(view, app, keys.len() > 0)
+        match mirror.look(view, mut app) {
+            .Same => {},
+            .Changed => redraw = true,
+            .Gone => return true,
         }
         // Not only on leaving: the terminal may be closed around it. A list of lines has no place.
         if idle == FOLLOW_TURNS && view.under.is_none() {
@@ -185,7 +191,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--blank] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--blank] <path>")
         return 1
     }
     let path = options.path.clone()
@@ -205,9 +211,11 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.trim = options.trim
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
+    app.mirrored = !options.view.is_empty()
+    app.read_only = app.mirrored
     view.start(mut app)
     // A file too big to edit has no line numbers of its own.
-    let places: str = if size is .Some(_) { "" } else { options.positions.clone() }
+    let places: str = if size is .Some(_) || app.mirrored { "" } else { options.positions.clone() }
     let start: Option<u64> = if options.line.is_some() || places.is_empty() { options.line } else { place_of(read_places(places), path) }
     if start is .Some(n) {
         app.mode = .GotoLine
@@ -221,7 +229,13 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     let screen = console.Console.enter()
     say(ENTER_SCREEN)
     let sync = Sync.new(options.sync)
-    let clean = run(mut screen, mut app, mut view, mut doc, mut sync, places)
+    let mirror = Mirror.new(options.mirror, options.view)
+    if app.mirrored && !mirror.ask() {
+        app.message = "The text of the other editor can't be read: this is the file on the disk"
+        mirror = Mirror.new("", "")
+    }
+    let clean = run(mut screen, mut app, mut view, mut doc, mut sync, mut mirror, places)
+    mirror.close()
     say(LEAVE_SCREEN)
     screen.leave()
     if !places.is_empty() {

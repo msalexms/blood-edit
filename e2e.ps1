@@ -110,6 +110,29 @@ try {
     $out = $script:last.Out
     Confirm-Case 'no raw escape in coloured code' (-not $out.Contains("$e]") -and -not $out.Contains("$e[2J") -and -not $out.Contains([string][char]7) -and $out.Contains('PWN'))
 
+    # Two editors on a file: one is typed in, without saving, and the other shows it. A pipe is
+    # only read when something comes, so the view gets an arrow key each time.
+    $twin = Join-Path $dir 'twin.txt'
+    $shared = Join-Path $dir 'shared.mirror'
+    [IO.File]::WriteAllText($twin, "one`ntwo`n")
+    $pair = foreach ($option in 'mirror', 'view') {
+        $info = New-Object Diagnostics.ProcessStartInfo -Property @{ FileName = $exe; Arguments = "--$option=`"$shared`" `"$twin`""; UseShellExecute = $false; RedirectStandardInput = $true; RedirectStandardOutput = $true; StandardOutputEncoding = $utf8 }
+        [Diagnostics.Process]::Start($info)
+    }
+    $shown = $pair[1].StandardOutput.ReadToEndAsync(); [void]$pair[0].StandardOutput.ReadToEndAsync()
+    Start-Sleep -Milliseconds 800
+    $pair[0].StandardInput.Write('unsaved '); $pair[0].StandardInput.Flush()
+    Start-Sleep -Milliseconds 800
+    $pair[1].StandardInput.Write("$([char]27)[A"); $pair[1].StandardInput.Flush()
+    Start-Sleep -Milliseconds 400
+    $open = -not $pair[1].HasExited
+    $pair[0].StandardInput.Write([string][char]17 + [char]17); $pair[0].StandardInput.Flush()
+    $ended = $pair[0].WaitForExit(5000)
+    $pair[1].StandardInput.Write("$([char]27)[A"); $pair[1].StandardInput.Flush()
+    $ended = $ended -and $pair[1].WaitForExit(5000)
+    $pair | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
+    Confirm-Case 'a view shows what is not saved and closes with its editor' ($open -and $ended -and $shown.Result.Contains('unsaved one') -and [IO.File]::ReadAllText($twin) -eq "one`ntwo`n" -and -not (Test-Path $shared)) "($open $ended)"
+
     $ro = Join-Path $dir 'ro.txt'
     [IO.File]::WriteAllText($ro, 'locked')
     Set-ItemProperty $ro IsReadOnly $true

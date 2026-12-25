@@ -66,6 +66,8 @@ pub struct App {
     syntax: Syntax
     want: Want
     read_only: bool
+    /// It shows the text of another editor: always read-only.
+    mirrored: bool
     /// The text is only a part of the file.
     big: bool
     /// Shown instead of the line and column.
@@ -113,6 +115,7 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         syntax: Syntax.new(name, source),
         want: .Nothing,
         read_only: false,
+        mirrored: false,
         big: false,
         place: "",
         numbered: style.numbers,
@@ -134,6 +137,23 @@ pub fn App.show(mut a: App, text: str, cursor: u64, row: u64) {
     a.top_part = 0
     a.left = 0
     a.scroll_to_cursor()
+}
+
+/// Shows `text`, that somebody else changed, with the cursor and the screen on the lines they were.
+pub fn App.renew(mut a: App, text: str) {
+    let old = std.bytes.of_str(a.ed.text()).view_of()
+    let line = line_of(old, a.ed.cursor())
+    let along = a.ed.cursor() - offset_of_line(old, line)
+    let row = if line > a.top { line - a.top } else { 0 }
+    a.show(text, 0, 0)
+    let after = std.bytes.of_str(a.ed.text()).view_of()
+    let start = offset_of_line(after, std.num.min(line, line_of(after, after.len())))
+    let cursor = std.num.min(start + along, line_end(after, start))
+    // Not in the middle of a character.
+    while cursor > start && cursor < after.len() && (after[cursor] & 0xC0) == 0x80 {
+        cursor -= 1
+    }
+    a.show(text, cursor, row)
 }
 
 /// The lines of `f` as a read-only list. Enter goes to one, Esc goes back.

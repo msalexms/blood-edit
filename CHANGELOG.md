@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- `--mirror=FILE` and `--view=FILE`: a second editor that shows what the first one has, also before it is saved, and closes with it.
+
 ## 0.14.0
 
 - What is copied or cut also goes to the clipboard of the system, with OSC 52.

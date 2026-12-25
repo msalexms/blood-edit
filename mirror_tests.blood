@@ -1,0 +1,60 @@
+namespace edit
+
+test "a second editor shows the text before it is saved, and closes with the first" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let file = "$dir/blood-edit-mirror-test.txt"
+        try { std.sys.Fs.remove(file)? } catch { _ => {} }
+        let (a, va, ma) = (App.new("one\r\ntwo\r\nthree\r\n", "a.rs"), View.new("a.rs", .None), Mirror.new(file, ""))
+        let (b, vb, mb) = (App.new("one\r\ntwo\r\nthree\r\n", "a.rs"), View.new("a.rs", .None), Mirror.new("", file))
+        a.resize(100, 10)
+        b.resize(100, 10)
+        b.mirrored = true
+        b.read_only = true
+        // Nobody asked: nothing is left on the disk.
+        ma.tell(va, a, false)
+        assert stamp_of(file) == (0, 0)
+        assert mb.ask() && mb.look(vb, mut b) == .Same
+        ma.tell(va, a, false)
+        assert mb.look(vb, mut b) == .Same
+        // The one that looks stays on its line.
+        feed(mut vb, mut b, "\x1b[B")
+        feed(mut va, mut a, "new ")
+        ma.tell(va, a, true)
+        assert mb.look(vb, mut b) == .Changed && mb.look(vb, mut b) == .Same
+        assert b.ed.text() == "new one\ntwo\nthree\n" && b.ed.is_crlf() && !b.ed.is_dirty() && here(b) == "two"
+        // It changes nothing, nor goes to the file on the disk.
+        feed(mut vb, mut b, "x\x14")
+        assert b.ed.text() == a.ed.text() && !b.following
+        // While something is selected it waits.
+        feed(mut vb, mut b, "\x1b[1;2C")
+        feed(mut va, mut a, "er ")
+        ma.tell(va, a, false)
+        assert mb.look(vb, mut b) == .Same
+        feed(mut vb, mut b, "\x1b[D")
+        assert mb.look(vb, mut b) == .Changed && b.ed.text().starts_with("new er one")
+        // It can be closed and asked for again.
+        mb.close()
+        ma.tell(va, a, false)
+        assert stamp_of(file) == (0, 0) && mb.ask()
+        ma.tell(va, a, false)
+        assert stamp_of(file).0 > 0
+        ma.close()
+        assert mb.look(vb, mut b) == .Gone
+    }
+}
+
+test "a text half written is not shown" {
+    assert told_in("5\nab\ncd") == .Some("ab\ncd")
+    assert told_in("0\n") == .Some("")
+    assert told_in("6\nab\ncd").is_none() && told_in("").is_none() && told_in("12").is_none() && told_in("x\nab").is_none()
+}
+
+test "the options of a mirror" {
+    let args: Vec<str> = ["--mirror=m.txt", "a"]
+    assert parse_options(args.view_of()) is .Some(o) && o.mirror == "m.txt" && o.view.is_empty()
+    let args: Vec<str> = ["--view=m.txt", "a"]
+    assert parse_options(args.view_of()) is .Some(o) && o.view == "m.txt" && o.mirror.is_empty()
+    let args: Vec<str> = ["--view=", "a"]
+    assert parse_options(args.view_of()).is_none()
+}

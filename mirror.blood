@@ -1,0 +1,117 @@
+/// A second editor that shows what another has on the screen, also before it is saved. The one that
+/// is edited has `--mirror=FILE` and the one that looks `--view=FILE`, with the same `FILE`: the
+/// second creates it empty to ask, the first writes its text there while it exists, and whoever
+/// closes takes it away. The one that looks closes with the other.
+///
+/// `FILE` holds the length of the text in bytes, a line break and the text, so that one half
+/// written is not taken for whole.
+namespace edit
+
+/// A longer text is told only when nothing is being typed.
+const TELL_AT_ONCE: u64 = 262144
+
+@derive(Copy, std.Eq)
+pub enum Look {
+    Same
+    Changed
+    /// The other editor was closed.
+    Gone
+}
+
+pub struct Mirror {
+    file: str
+    /// Whether this is the one that looks.
+    looks: bool
+    /// The text that was last told.
+    told: str
+    /// `FILE` when it was last read.
+    seen: (u64, i64)
+}
+
+/// `looks` is empty for the one that is edited, and `mirror` for the one that looks.
+pub fn Mirror.new(mirror: str, looks: str) -> Mirror {
+    Mirror { file: if looks.is_empty() { mirror.clone() } else { looks.clone() }, looks: !looks.is_empty(), told: "", seen: (0, 0) }
+}
+
+/// Asks the other editor for its text. False when it can't.
+pub fn Mirror.ask(mut m: Mirror) -> bool needs { std.sys.Fs } {
+    m.seen = (0, 0)
+    leave(m.file, "")
+}
+
+/// Leaves the text for whoever asked for it, if it is not the one they have.
+pub fn Mirror.tell(mut m: Mirror, view: View, app: App, typing: bool) needs { std.sys.Fs } {
+    if m.file.is_empty() || m.looks || view.big is .Some(_) {
+        return
+    }
+    let now = stamp_of(m.file)
+    if now == (0, 0) {
+        m.told = ""
+        return
+    }
+    let text: str = match view.under {
+        .Some(base) => base.ed.text(),
+        .None => app.ed.text(),
+    }
+    if (typing && text.len() > TELL_AT_ONCE) || (now.0 > 0 && text == m.told) {
+        return
+    }
+    let whole: str = match view.under {
+        .Some(base) => base.ed.to_text(),
+        .None => app.ed.to_text(),
+    }
+    if leave(m.file, "${whole.len()}\n$whole") {
+        m.told = text
+    }
+}
+
+/// Shows what the other editor has now.
+pub fn Mirror.look(mut m: Mirror, view: View, mut app: App) -> Look needs { std.sys.Fs } {
+    if !m.looks {
+        return .Same
+    }
+    let now = stamp_of(m.file)
+    if now == (0, 0) {
+        return .Gone
+    }
+    // In the middle of something it waits.
+    if now.0 == 0 || now == m.seen || view.big is .Some(_) || view.under.is_some() || !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() {
+        return .Same
+    }
+    let .Some(text) = told_in(read_places(m.file)) else { return .Same }
+    m.seen = now
+    if text == app.ed.to_text() {
+        return .Same
+    }
+    app.renew(text)
+    .Changed
+}
+
+/// The end of either editor.
+pub fn Mirror.close(m: Mirror) needs { std.sys.Fs } {
+    if !m.file.is_empty() {
+        try { std.sys.Fs.remove(m.file)? } catch { _ => {} }
+    }
+}
+
+/// The text in what `FILE` holds, if it is whole.
+fn told_in(held: str) -> Option<str> {
+    let end = std.bytes.find_byte(std.bytes.of_str(held).view_of(), 0, held.len(), '\n')
+    if end == held.len() {
+        return .None
+    }
+    let len: u64 = try { std.num.parse_u64(held[0..end])? } catch { _ => return .None }
+    if held.len() - end - 1 == len { .Some(held[end + 1..held.len()].clone()) } else { .None }
+}
+
+/// Only for the user: it may have what they did not want to save.
+fn leave(file: str, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        if std.os.target() is .Windows {
+            std.sys.Fs.write(file, std.bytes.of_str(text))?
+        } else {
+            write_with_mode(file, std.bytes.of_str(text).view_of(), 0o600)?
+        }
+        true
+    } catch { _ => false }
+}

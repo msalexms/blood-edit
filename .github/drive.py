@@ -56,4 +56,19 @@ keys("\x1b[<0;6;1M")
 assert b"Ln 1, Col 2" in shown, shown
 keys("\x11")
 assert run.wait(5) == 0
+
+# Another editor shows what is typed here before it is saved, and closes with this one.
+shared = path + ".mirror"
+run = subprocess.Popen([edit, "--mirror=" + shared, path], stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+look(0.6)
+seen, side = pty.openpty()
+fcntl.ioctl(side, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+view = subprocess.Popen([edit, "--view=" + shared, path], stdin=side, stdout=side, stderr=side, close_fds=True)
+look(0.8)
+assert os.stat(shared).st_mode & 0o777 == 0o600
+keys("unsaved ")
+look(0.5)
+assert "unsaved a\u00f1o" in os.read(seen, 65536).decode(errors="replace")
+keys("\x11\x11")
+assert run.wait(5) == 0 and view.wait(5) == 0 and not os.path.exists(shared)
 print("ok: typed, moved, resized, saved and left the terminal as it was")

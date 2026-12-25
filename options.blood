@@ -33,6 +33,10 @@ pub struct Options {
     sync: str
     /// The screen stays empty but for the name of the file: the terminal draws it, as with a picture.
     blank: bool = false
+    /// Where to leave the text for another editor that asks for it, and where to look at that of
+    /// another; empty for neither.
+    mirror: str = ""
+    view: str = ""
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -73,6 +77,10 @@ pub fn parse_options(args: [str]) -> Option<Options> {
             o.positions = arg[12..arg.len()].clone()
         } else if arg.starts_with("--sync=") && arg.len() > 7 {
             o.sync = arg[7..arg.len()].clone()
+        } else if arg.starts_with("--mirror=") && arg.len() > 9 {
+            o.mirror = arg[9..arg.len()].clone()
+        } else if arg.starts_with("--view=") && arg.len() > 7 {
+            o.view = arg[7..arg.len()].clone()
         } else if arg.starts_with("+") && number(arg, 1) is .Some(n) {
             o.line = .Some(n)
         } else {

@@ -100,7 +100,9 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
 }
 
 fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
-    if app.following {
+    if app.mirrored {
+        app.message = "What changes in the other editor already shows here"
+    } else if app.following {
         app.following = false
         app.read_only = v.big is .Some(b) && !v.is_exact(app, b)
         app.place = ""
@@ -174,19 +176,7 @@ pub fn View.reread(mut v: View, mut app: App, mut doc: Document) -> bool needs {
     fresh.trim = doc.trim
     fresh.final_newline = doc.final_newline
     doc = move fresh
-    let text = std.bytes.of_str(app.ed.text()).view_of()
-    let line = line_of(text, app.ed.cursor())
-    let along = app.ed.cursor() - offset_of_line(text, line)
-    let row = if line > app.top { line - app.top } else { 0 }
-    app.show(doc.text, 0, 0)
-    let after = std.bytes.of_str(app.ed.text()).view_of()
-    let start = offset_of_line(after, std.num.min(line, line_of(after, after.len())))
-    let cursor = std.num.min(start + along, line_end(after, start))
-    // Not in the middle of a character.
-    while cursor > start && cursor < after.len() && (after[cursor] & 0xC0) == 0x80 {
-        cursor -= 1
-    }
-    app.show(doc.text, cursor, row)
+    app.renew(doc.text)
     app.message = "Another program changed the file: this is how it is now"
     true
 }
@@ -404,7 +394,7 @@ fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } 
     let cursor = offset_of_line(std.bytes.of_str(app.ed.text()).view_of(), line) + before.len()
     app.show(text, cursor, row)
     let part = Big { total, start: from + first, end: from + last, lines, raw: std.slice.to_vec(bytes[first..last]) }
-    app.read_only = app.following || !v.is_exact(app, part)
+    app.read_only = app.following || app.mirrored || !v.is_exact(app, part)
     v.big = .Some(part)
 }
 
