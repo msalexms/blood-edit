@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Ctrl+S writes the file also when nothing changed, for a program that sends it somewhere else on each save.
+
 ## 0.13.0
 
 - A file that another program changes is read again, unless there are unsaved changes. The cursor stays on its line.

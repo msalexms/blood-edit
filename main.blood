@@ -20,12 +20,9 @@ fn say(s: str) needs { std.sys.Stdio } {
     }
 }
 
-/// Saves, asking for a second Ctrl+S when the file changed on disk meanwhile.
+/// Saves, also without changes: whoever takes the file from here to another place may have to be
+/// told twice. Asks for a second Ctrl+S when the file changed on disk meanwhile.
 fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs } {
-    if !app.ed.is_dirty() && doc.disk.is_some() && !overwrite {
-        app.message = "No changes to save"
-        return
-    }
     try {
         if !overwrite && doc.changed_outside()? {
             overwrite = true
