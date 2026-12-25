@@ -46,6 +46,8 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user |
 | `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
 | `--origin=TEXT`, `--origin-color=RRGGBB` | What the bar says about where the file is from |
+| `--lists=FOLDER` | Ctrl+T in a list of lines leaves it as a file in this folder, such as `ERROR - app.log`, for the program around the editor to open it apart |
+| `--read-only` | To look at the file, not to change it |
 | `--blank` | Only the name of the file, until it is closed: for a terminal that draws it itself, as a picture |
 | `--no-numbers` | No line numbers |
 | `--no-map` | No column that maps errors and bookmarks |
@@ -81,6 +83,7 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | F4 | A `.csv` or `.tsv` file as a table, up to 10,000 rows. Enter goes to the row in the file, F4 or Esc goes back |
 | F5 | Lay out JSON with one value per line. Numbers and strings stay as they were written |
 | Arrows, Home, End, PgUp, PgDn | Move; with Shift, select |
+| Ctrl+T in a list | With `--lists`, keep the list as a file of its own |
 | Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Word and document movement |
 | Delete, Ctrl+Delete | Delete a character or a word forward |
 

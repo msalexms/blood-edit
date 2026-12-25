@@ -7,6 +7,7 @@ enum Press {
     Nothing
     Book
     Wrap
+    Keep
 }
 
 /// A piece of the bar, in one colour (what goes between `\x1b[` and `m`).
@@ -48,6 +49,7 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
         left.push(Chip { text: a.origin.clone(), colour: if a.origin_colour is .Some(c) { "38;2;${c >> 16};${(c >> 8) & 255};${c & 255}" } else { QUIET } })
     }
     let right = Vec.new<Chip>()
+    if a.keeps && !a.hits.is_empty() && a.cols >= 40 { right.push(Chip { text: "Open apart: ^T", colour: BLUE, does: .Keep }) }
     if a.cols >= 88 { right.push(Chip { text: size_text(text.len()), colour: QUIET }) }
     if a.cols >= 64 { right.push(Chip { text: if a.ed.config.use_spaces { "Spaces: ${a.ed.config.tab_width}" } else { "Tabs: ${a.ed.config.tab_width}" }, colour: QUIET }) }
     if a.cols >= 52 { right.push(Chip { text: if a.style.wrap { "Wrap: on" } else { "Wrap: off" }, colour: QUIET, does: .Wrap }) }
@@ -119,6 +121,7 @@ fn App.press_bar(mut a: App, col: u64) {
             .Nothing => {},
             .Book => a.go_to_book(true),
             .Wrap => a.toggle_wrap(),
+            .Keep => a.want = .Keep,
         }
         return
     }

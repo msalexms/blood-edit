@@ -42,6 +42,9 @@ pub struct Options {
     bar: bool = false
     origin: str = ""
     origin_colour: Option<u32> = .None
+    /// The folder where a list of lines goes when it is asked for apart; empty when it can't.
+    lists: str = ""
+    read_only: bool = false
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -81,6 +84,10 @@ pub fn parse_options(args: [str]) -> Option<Options> {
         } else if arg.starts_with("--origin-color=") {
             let .Some(c) = colour(arg, 15) else { return .None }
             o.origin_colour = .Some(c)
+        } else if arg.starts_with("--lists=") && arg.len() > 8 {
+            o.lists = arg[8..arg.len()].clone()
+        } else if arg == "--read-only" {
+            o.read_only = true
         } else if arg == "--trim" {
             o.trim = true
         } else if arg == "--final-newline" {

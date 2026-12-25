@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- `--lists=FOLDER`: a list of lines (Ctrl+L) can be kept as a file of its own there, with Ctrl+T or a press on the bar, for the program around the editor to open it apart.
+- `--read-only`: opens a file to look at it.
+- JSON comments are coloured, and the URLs in CSS are no longer taken for comments.
+
 ## 0.16.1
 
 - With wrapped lines, an editor that follows another by time (F6) scrolls to where it goes.

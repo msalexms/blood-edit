@@ -16,6 +16,8 @@ pub struct View {
     size: u64
     /// The file on disk when it was last compared with the text.
     seen: (u64, i64)
+    /// The folder for the lists of lines kept apart; empty when they can't be.
+    lists: str
 }
 
 struct Big {
@@ -34,7 +36,7 @@ pub fn View.new(path: str, size: Option<u64>) -> View {
         .Some(total) => .Some(Big { total, start: 0, end: 0, lines: Vec.new<u64>(), raw: [] }),
         .None => .None,
     }
-    View { path: path.clone(), big: move big, under: .None, size: 0, seen: (0, 0) }
+    View { path: path.clone(), big: move big, under: .None, size: 0, seen: (0, 0), lists: "" }
 }
 
 /// Shows the end of a big file: in a log, the newest.
@@ -93,6 +95,7 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
         .Find(forward) => v.find(mut app, forward),
         .Goto(text) => v.goto(mut app, text),
         .Follow => v.follow(mut app),
+        .Keep => v.keep(mut app),
         .Table => v.table(mut app),
         .Level(level, forward) => v.find_level(mut app, level, forward),
     }
@@ -231,6 +234,33 @@ fn View.filter(mut v: View, mut app: App, query: str) needs { std.sys.Fs } {
     }
     let list = App.results(f, query, app)
     v.under = .Some(std.mem.replace(mut app, move list))
+}
+
+/// Leaves the list of lines as a file, for the program around the editor to open it apart.
+fn View.keep(mut v: View, mut app: App) needs { std.sys.Fs } {
+    let file = "${v.lists}/${list_name(app.listed, v.path)}"
+    app.message = try {
+        std.sys.Fs.make_dir_all(v.lists)?
+        // Whole or not there yet.
+        write_with_mode(file, std.bytes.of_str(app.ed.text()).view_of(), if std.os.target() is .Windows { 0 } else { 0o600 })?
+        "Kept apart"
+    } catch { _ => "The list can't be written" }
+}
+
+/// The name of the file for the lines of `path` with `query`: `ERROR - app.log`.
+fn list_name(query: str, path: str) -> str {
+    let at: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' || path.byte(i) == '\\' { at = i + 1 } }
+    let out: str = ""
+    let n: u64 = 0
+    for c in query.chars() {
+        if n == 40 { break }
+        n += 1
+        let one: str = ""
+        one.push_scalar(c)
+        out.push(if c < 32 || "/\\:*?\"<>|".contains(one) { "_" } else { one })
+    }
+    "${out.trim()} - ${path[at..path.len()]}"
 }
 
 fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs } {

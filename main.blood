@@ -195,7 +195,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar] [--origin=TEXT] [--origin-color=RRGGBB] [--blank] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar] [--origin=TEXT] [--origin-color=RRGGBB] [--lists=FOLDER] [--read-only] [--blank] <path>")
         return 1
     }
     let path = options.path.clone()
@@ -219,7 +219,9 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
     app.mirrored = !options.view.is_empty()
-    app.read_only = app.mirrored
+    app.read_only = app.mirrored || options.read_only
+    app.keeps = !options.lists.is_empty()
+    view.lists = options.lists.clone()
     view.start(mut app)
     // A file too big to edit has no line numbers of its own.
     let places: str = if size is .Some(_) || app.mirrored { "" } else { options.positions.clone() }

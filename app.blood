@@ -33,6 +33,8 @@ pub enum Want {
     Back
     /// The start or, when true, the end of a big file.
     Edge(bool)
+    /// The list of lines as a file of its own.
+    Keep
     /// Start or stop showing what is added to the file.
     Follow
     /// The rows of a CSV or TSV file as a table.
@@ -83,6 +85,10 @@ pub struct App {
     levels: Levels
     /// One quiet row at the foot instead of the status and the keys, with where the file is from.
     bar: bool
+    /// Whether a list of lines can be kept as a file of its own.
+    keeps: bool
+    /// What was looked for to get this list of lines.
+    listed: str
     origin: str
     origin_colour: Option<u32>
 }
@@ -128,6 +134,8 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         books: [],
         levels: Levels { seen: "", of: [], worst: NO_LEVEL },
         bar: false,
+        keeps: false,
+        listed: "",
         origin: "",
         origin_colour: .None,
     }
@@ -181,6 +189,7 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
     let r = App.new(std.text.from_utf8_lossy(out.view_of()), "results.txt")
     let more: str = if f.capped { "the first " } else { "" }
     r.name = "$more${hits.len()} lines with $query"
+    r.listed = query.clone()
     r.place = "Enter: go to it  Esc: back "
     r.hits = move hits
     r.read_only = true
@@ -194,6 +203,7 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
 /// Has the same bar as `base`, for a list made from it.
 fn App.barred_as(mut a: App, base: App) {
     a.bar = base.bar
+    a.keeps = base.keeps
     a.origin = base.origin.clone()
     a.origin_colour = base.origin_colour
 }
@@ -306,6 +316,10 @@ fn App.view_key(mut a: App, key: Key) -> Action {
         if key is .Enter {
             let line = line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
             a.want = .Jump(a.hits[std.num.min(line, a.hits.len() - 1)])
+            return .Continue
+        }
+        if a.keeps && key is .Ctrl('t') {
+            a.want = .Keep
             return .Continue
         }
         let leave = if key is .Ctrl(c) { c == 'q' } else { key is .Escape }

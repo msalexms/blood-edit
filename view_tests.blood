@@ -34,6 +34,32 @@ fn write_log(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write(path, out.into_vec())?
 }
 
+test "a list of lines is kept as a file of its own" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let dir = std.r#test.TempDir.with_prefix("edit-list")?
+        defer dir.close_quiet()
+        let a = App.new("one\nerror two\nthree\nWARN four\n", "app.log")
+        a.bar = true
+        a.resize(100, 8)
+        let v = View.new("/srv/logs/app.log", .None)
+        feed(mut v, mut a, "\x0cerror | warn\r")
+        assert !render(a).contains("Open apart")
+        feed(mut v, mut a, "\x1b")
+        a.keeps = true
+        v.lists = std.path.join(dir.path(), "lists")
+        feed(mut v, mut a, "\x0cerror | warn\r")
+        assert render(a).contains("Open apart")
+        feed(mut v, mut a, "\x14")
+        let there = std.sys.Fs.list(v.lists)?
+        assert there.len() == 1 && there[0].name == "error _ warn - app.log"
+        let kept = std.sys.Fs.read(std.path.join(v.lists, there[0].name))?
+        assert std.text.from_utf8_lossy(kept) == "      2  error two\n      4  WARN four"
+        // Still in the list, to go on from it.
+        assert a.ed.line_count() == 2 && a.message == "Kept apart"
+        assert list_name("a\x07b", "C:\\x\\y.txt") == "a_b - y.txt"
+    }
+}
+
 test "filtering a small file and going to a line" {
     provide { std.sys.SystemFs } {
         let a = App.new("one\nerror two\nthree\nWARN four\n", "t.txt")

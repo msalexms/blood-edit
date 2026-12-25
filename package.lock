@@ -29,18 +29,18 @@ Lock {
     LockedDep {
       name: "highlight"
       url: "https://github.com/msalexms/blood-highlight"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "7288fa7c8c92f289a880c5cbdf1b453270e70f05"
-      hash: "blake3:337ef9f131b19e20ac33d970d013af0a7427be90ae351ca5752488d491843f6a"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "92ccf5a70035916613aa00f21acc9974698d3a6e"
+      hash: "blake3:3960ee2f7634c6b6035d3a1cdc724ceffd7ec02adf56b60535a5c8f136210ac0"
     }
     LockedDep {
       name: "logtime"
       url: "https://github.com/msalexms/blood-logtime"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "60383bf8fc338dbbb130962b170c6d46a994a786"
-      hash: "blake3:269b081392d040fb8626751526d1adb8f81d313840b3cead5784d4e60eea30c1"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "562b3f27cfd1ca6104b3f824645bbff614059e9f"
+      hash: "blake3:773f529455396af88fefe7ca26435becad928b908997fac38e2b2b00386fbba1"
     }
   ]
 }
