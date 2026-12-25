@@ -87,6 +87,52 @@ pub fn Mirror.look(mut m: Mirror, view: View, mut app: App) -> Look needs { std.
     .Changed
 }
 
+/// Does the change that a program around the editor left in `FILE.put`, as one that can be undone:
+/// `AT LENGTH`, a line break, the `LENGTH` bytes that are at the byte `AT` of the file, and what
+/// goes there instead. When there is something else there, nothing changes.
+pub fn Mirror.obey(m: Mirror, view: View, mut app: App) -> bool needs { std.sys.Fs } {
+    if m.file.is_empty() || m.looks {
+        return false
+    }
+    let file = "${m.file}.put"
+    if stamp_of(file) == (0, 0) {
+        return false
+    }
+    let held = read_places(file)
+    try { std.sys.Fs.remove(file)? } catch { _ => return false }
+    if view.big is .Some(_) || view.under.is_some() || app.read_only || !(app.mode is .Edit) {
+        return false
+    }
+    change(mut app, held)
+}
+
+fn change(mut app: App, held: str) -> bool {
+    let bytes = std.bytes.of_str(held)
+    let space = std.bytes.find_byte(bytes.view_of(), 0, held.len(), ' ')
+    let end = std.bytes.find_byte(bytes.view_of(), 0, held.len(), '\n')
+    if end == held.len() || space > end {
+        return false
+    }
+    let at: u64 = try { std.num.parse_u64(held[0..space])? } catch { _ => return false }
+    let len: u64 = try { std.num.parse_u64(held[space + 1..end])? } catch { _ => return false }
+    let whole = app.ed.to_text()
+    if len > held.len() - end - 1 || at > whole.len() || len > whole.len() - at || !std.text.is_char_boundary(whole, at) || !std.text.is_char_boundary(whole, at + len) {
+        return false
+    }
+    if !std.text.is_char_boundary(held, end + 1 + len) || whole[at..at + len] != held[end + 1..end + 1 + len] {
+        return false
+    }
+    // The editor has its lines without the CR of Windows.
+    let crlf = app.ed.is_crlf()
+    let from = if crlf { whole[0..at].clone().replace("\r\n", "\n").len() } else { at }
+    let to = if crlf { whole[0..at + len].clone().replace("\r\n", "\n").len() } else { at + len }
+    let was = app.ed.cursor()
+    app.ed.select(from, to)
+    app.ed.insert(held[end + 1 + len..held.len()].clone().replace("\r\n", "\n"))
+    app.ed.set_cursor(if was <= from { was } else if was >= to { was - (to - from) + (app.ed.cursor() - from) } else { from })
+    true
+}
+
 /// The end of either editor.
 pub fn Mirror.close(m: Mirror) needs { std.sys.Fs } {
     if !m.file.is_empty() {

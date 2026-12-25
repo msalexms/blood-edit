@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+
+- With `--mirror=FILE`, the program around the editor can change the text: it leaves the change in `FILE.put`. It can be undone as any other.
+
 ## 0.18.0
 
 - Text in other encodings opens, and is saved as it was read: UTF-16, Windows and ISO code pages, Shift JIS, GBK and the rest of [textcodec](https://github.com/msalexms/blood-textcodec). F3 reads the file in another one and Shift+F3 saves it in another one. The status says which.

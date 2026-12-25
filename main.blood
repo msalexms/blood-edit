@@ -200,6 +200,9 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
             // The place is kept a second after moving, whoever did it.
             idle = 0
         }
+        if mirror.obey(view, mut app) {
+            redraw = true
+        }
         mirror.tell(view, app, keys.len() > 0)
         match mirror.look(view, mut app) {
             .Same => {},

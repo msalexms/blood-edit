@@ -58,3 +58,12 @@ test "the options of a mirror" {
     let args: Vec<str> = ["--view=", "a"]
     assert parse_options(args.view_of()).is_none()
 }
+
+test "a program around the editor changes the text, and it can be undone" {
+    let app = App.new("a\r\n- [ ] \u{f1}\r\nend\r\n", "a.md")
+    app.ed.set_cursor(app.ed.text().len())
+    assert !change(mut app, "5 3\n[x][ ]") && !change(mut app, "x 3\n") && !change(mut app, "5 900\n[ ][x]") && !app.ed.is_dirty()
+    assert change(mut app, "5 3\n[ ][x]")
+    assert app.ed.to_text() == "a\r\n- [x] \u{f1}\r\nend\r\n" && app.ed.is_dirty() && app.ed.cursor() == app.ed.text().len()
+    assert app.ed.undo() && app.ed.to_text() == "a\r\n- [ ] \u{f1}\r\nend\r\n"
+}

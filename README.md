@@ -43,7 +43,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--final-newline` | Saving ends the text with a line break |
 | `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
-| `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user |
+| `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user. A program that shows it can also change it: see [below](#changes-from-outside) |
 | `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language, the encoding and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
 | `--origin=TEXT`, `--origin-color=RRGGBB` | What the bar says about where the file is from |
 | `--lists=FOLDER` | Ctrl+T in a list of lines leaves it as a file in this folder, such as `ERROR - app.log`, for the program around the editor to open it apart |
@@ -99,6 +99,10 @@ When a log or a file with bookmarks doesn't fit on the screen, the last column i
 ## Pasting
 
 Text pasted by the terminal itself (bracketed paste) is inserted as it is, without auto-indent. Many terminals keep Ctrl+V for that, and then it pastes the clipboard of the system. Ctrl+Backspace sends the same byte as Ctrl+H, so it opens Replace.
+
+## Changes from outside
+
+A program around the editor that shows the text of `--mirror=FILE` in its own way can also change it: it writes `FILE.put` with the byte where the change starts and how many bytes it replaces, a line break, those bytes as they are now and the new ones. To tick a box at the byte 5: `5 3`, a line break, `[ ][x]`. The editor does it as one change that Ctrl+Z undoes and removes the file; if the text there is another one, nothing changes.
 
 ## Colours
 
