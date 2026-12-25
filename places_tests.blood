@@ -22,5 +22,6 @@ test "lines that are not places are dropped, and there is a limit" {
 test "the file of places is asked for" {
     if parse_options(["--positions=/tmp/p x", "a"]) is .Some(o) { assert o.positions == "/tmp/p x" } else { assert false }
     if parse_options(["a"]) is .Some(o) { assert o.positions == "" } else { assert false }
+    if parse_options(["--blank", "a.png"]) is .Some(o) { assert o.blank && o.path == "a.png" } else { assert false }
     assert parse_options(["--positions=", "a"]) is .None
 }

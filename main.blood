@@ -130,6 +130,41 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
     }
 }
 
+/// Whether one of `keys` leaves a file that is only looked at.
+fn leaves(keys: Vec<Key>) -> bool {
+    for key in keys {
+        if key is .Escape || key is .Ctrl('w') || key is .Ctrl('q') {
+            return true
+        }
+    }
+    false
+}
+
+/// Nothing but the name of the file until it is closed. The file is not read.
+fn keep_blank(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+    if !(try { std.sys.Fs.exists(path)? } catch { _ => false }) {
+        complain("$path: not found")
+        return 1
+    }
+    let name = std.bytes.Bytes.new()
+    let _ = push_safe(mut name, path, 4096)
+    let screen = console.Console.enter()
+    say("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[2J\x1b[H${std.text.from_utf8_lossy(name.view_of())}  (Ctrl+W closes)")
+    let decoder = Decoder.new()
+    let chunk = std.bytes.Bytes.new()
+    loop {
+        chunk.clear()
+        let open: bool = screen.read(if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }, mut chunk)
+        let keys = if chunk.len() > 0 { decoder.feed(chunk.view_of()) } else { decoder.flush() }
+        if !open || leaves(keys) {
+            break
+        }
+    }
+    say(LEAVE_SCREEN)
+    screen.leave()
+    0
+}
+
 fn complain(s: str) needs { std.sys.Stdio } {
     let out = std.bytes.Bytes.new()
     out.push_str("edit: ")
@@ -144,10 +179,13 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--blank] <path>")
         return 1
     }
     let path = options.path.clone()
+    if options.blank {
+        return keep_blank(path)
+    }
     let size = big_size(path)
     let doc: Document = if size is .Some(_) { Document.view_only(path) } else { try {
         Document.open(path)?

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- `--blank` keeps an empty screen with the name of the file until Ctrl+W, Ctrl+Q or Esc, for terminals that draw the file themselves, as with a picture.
+
 ## 0.11.0
 
 - Files over 10 MB can be edited: the part on the screen is changed and saved in its place, and the rest of the file stays as it is.

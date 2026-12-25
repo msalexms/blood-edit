@@ -30,6 +30,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--final-newline` | Saving ends the text with a line break |
 | `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
+| `--blank` | Only the name of the file, until it is closed: for a terminal that draws it itself, as a picture |
 | `--no-numbers` | No line numbers |
 | `--no-map` | No column that maps errors and bookmarks |
 | `--line-color=RRGGBB` | The colour behind the line of the cursor; none when it is not given |

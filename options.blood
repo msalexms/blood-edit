@@ -31,6 +31,8 @@ pub struct Options {
     positions: str
     /// What the editors that move together by time share; empty for none.
     sync: str
+    /// The screen stays empty but for the name of the file: the terminal draws it, as with a picture.
+    blank: bool = false
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -61,6 +63,8 @@ pub fn parse_options(args: [str]) -> Option<Options> {
             o.style.tint = .Some(c)
         } else if arg == "--wrap" {
             o.style.wrap = true
+        } else if arg == "--blank" {
+            o.blank = true
         } else if arg == "--trim" {
             o.trim = true
         } else if arg == "--final-newline" {
