@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+- A file that another program changes is read again, unless there are unsaved changes. The cursor stays on its line.
+
 ## 0.12.0
 
 - `--blank` keeps an empty screen with the name of the file until Ctrl+W, Ctrl+Q or Esc, for terminals that draw the file themselves, as with a picture.

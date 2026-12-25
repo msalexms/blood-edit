@@ -67,6 +67,14 @@ pub fn size_of(path: str) -> u64 needs { std.sys.Fs } {
     try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.len } catch { _ => 0 }
 }
 
+/// The size of `path` and when it was written, to see that it changed.
+pub fn stamp_of(path: str) -> (u64, i64) needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+        (info.len, info.modified.ns)
+    } catch { _ => (0, 0) }
+}
+
 /// Up to `len` bytes of `path` from `at`; fewer, or none, when it cannot be read. The file is
 /// not kept open, so whoever writes it can still rename or cut it.
 pub fn read_piece(path: str, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } {

@@ -184,3 +184,29 @@ test "following a file as it grows" {
         assert here(a).contains(" line 199999 ")
     }
 }
+
+test "a file that another program writes is read again" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let path = "$dir/blood-edit-reread-test.txt"
+        std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\nthree\n"))?
+        defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }
+        let doc = Document.open(path)?
+        let a = App.new(doc.text, path)
+        a.resize(100, 6)
+        let v = View.new(path, .None)
+        v.start(mut a)
+        assert !v.reread(mut a, mut doc)
+        feed(mut v, mut a, "\x1b[B\x1b[C\x1b[C\x1b[C")
+        std.sys.Fs.write(path, std.bytes.of_str("first\n\u{F1}\u{F1}\n"))?
+        assert v.reread(mut a, mut doc)
+        assert a.ed.text() == "first\n\u{F1}\u{F1}\n" && a.message.starts_with("Another program")
+        // On its line, and never inside a character.
+        assert a.ed.cursor() == 8 && !a.ed.is_dirty() && !doc.changed_outside()?
+        assert !v.reread(mut a, mut doc)
+        // What is not saved stays, and saving asks.
+        feed(mut v, mut a, "x")
+        std.sys.Fs.write(path, std.bytes.of_str("other"))?
+        assert !v.reread(mut a, mut doc) && a.ed.text().contains("x") && doc.changed_outside()?
+    }
+}

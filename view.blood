@@ -14,6 +14,8 @@ pub struct View {
     under: Option<App>
     /// The file's size when it was last read to follow it.
     size: u64
+    /// The file on disk when it was last compared with the text.
+    seen: (u64, i64)
 }
 
 struct Big {
@@ -32,7 +34,7 @@ pub fn View.new(path: str, size: Option<u64>) -> View {
         .Some(total) => .Some(Big { total, start: 0, end: 0, lines: Vec.new<u64>(), raw: [] }),
         .None => .None,
     }
-    View { path: path.clone(), big: move big, under: .None, size: 0 }
+    View { path: path.clone(), big: move big, under: .None, size: 0, seen: (0, 0) }
 }
 
 /// Shows the end of a big file: in a log, the newest.
@@ -150,6 +152,42 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
     }
     v.size = size
     v.tell_place(mut app)
+    true
+}
+
+/// Reads the file again when another program wrote it, if there is nothing unsaved; whether it did.
+/// The cursor stays on its line. A part of a big file is left as it is.
+pub fn View.reread(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs } {
+    if app.following || app.ed.is_dirty() || v.big is .Some(_) || v.under.is_some() || doc.disk.is_none() || !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() {
+        return false
+    }
+    let now = stamp_of(v.path)
+    if now == v.seen || now.0 == 0 {
+        return false
+    }
+    // Half written, or no longer text: it is looked at again when it changes.
+    let fresh: Document = try { Document.open(v.path)? } catch { _ => return false }
+    v.seen = now
+    if fresh.disk is .Some(new) && doc.disk is .Some(old) && new.view_of() == old.view_of() {
+        return false
+    }
+    fresh.trim = doc.trim
+    fresh.final_newline = doc.final_newline
+    doc = move fresh
+    let text = std.bytes.of_str(app.ed.text()).view_of()
+    let line = line_of(text, app.ed.cursor())
+    let along = app.ed.cursor() - offset_of_line(text, line)
+    let row = if line > app.top { line - app.top } else { 0 }
+    app.show(doc.text, 0, 0)
+    let after = std.bytes.of_str(app.ed.text()).view_of()
+    let start = offset_of_line(after, std.num.min(line, line_of(after, after.len())))
+    let cursor = std.num.min(start + along, line_end(after, start))
+    // Not in the middle of a character.
+    while cursor > start && cursor < after.len() && (after[cursor] & 0xC0) == 0x80 {
+        cursor -= 1
+    }
+    app.show(doc.text, cursor, row)
+    app.message = "Another program changed the file: this is how it is now"
     true
 }
 

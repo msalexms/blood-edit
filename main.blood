@@ -10,6 +10,7 @@ const ESC_WAIT_MS: u32 = 50
 const IDLE_MS: u32 = 100
 const FOLLOW_TURNS: u32 = 10
 const SYNC_TURNS: u32 = 2
+const REREAD_TURNS: u32 = 5
 
 fn say(s: str) needs { std.sys.Stdio } {
     try {
@@ -105,6 +106,10 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         // About once a second while nothing is typed.
         idle = if keys.len() > 0 { 0 } else { idle + 1 }
         if app.following && idle % FOLLOW_TURNS == 0 && view.refresh(mut app, mut doc) {
+            redraw = true
+        }
+        if keys.len() == 0 && idle % REREAD_TURNS == 0 && view.reread(mut app, mut doc) {
+            overwrite = false
             redraw = true
         }
         if keys.len() == 0 && idle % SYNC_TURNS == 0 && sync.obey(mut view, mut app) {
