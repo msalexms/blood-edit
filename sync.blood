@@ -67,6 +67,7 @@ pub fn Sync.obey(mut s: Sync, mut view: View, mut app: App) -> bool needs { std.
     app.input = said
     app.submit()
     view.serve(mut app)
+    app.scroll_to_cursor()
     app.message = ""
     s.here = moment(app)
     true

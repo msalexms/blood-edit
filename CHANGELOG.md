@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1
+
+- With wrapped lines, an editor that follows another by time (F6) scrolls to where it goes.
+- Two editors that keep their place at the same moment no longer lose one of them.
+
 ## 0.16.0
 
 - `--bar`: one quiet row at the foot instead of the status and the keys, for an editor inside of another program. It says the place, the selection, the bookmarks, the changes, the indentation, the language and the line ending; a press on the wrap or the bookmarks works. `--origin=TEXT` and `--origin-color=RRGGBB` say in it where the file is from. The title of the terminal is the name of the file, after `●` with changes to save or `▶` while it is followed.

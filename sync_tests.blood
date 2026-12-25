@@ -74,3 +74,22 @@ test "without a file to share it says how" {
         assert !s.on && a.message.contains("--sync=FILE")
     }
 }
+
+test "a log with wrapped lines scrolls to where it is taken" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
+        let file = "$dir/blood-edit-sync-test-3.txt"
+        defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }
+        let long = std.bytes.Bytes.new()
+        for n in 10..50 { long.push_str("2026-12-17 06:$n:00 a line that takes several rows of the screen\n") }
+        let (a, sa) = (App.new("2026-12-17 06:45:00 here\n", "a.log"), Sync.new(file))
+        let (b, vb, sb) = (App.new(long.into_str_lossy(), "b.log"), View.new("b.log", .None), Sync.new(file))
+        a.resize(30, 10)
+        b.resize(30, 10)
+        b.style.wrap = true
+        sa.toggle(mut a)
+        assert sb.obey(mut vb, mut b)
+        let (row, _) = cursor_screen(b)
+        assert b.cursor_line() == 35 && b.top > 30 && row <= b.text_rows()
+    }
+}

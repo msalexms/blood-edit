@@ -128,6 +128,10 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         if idle == FOLLOW_TURNS && view.under.is_none() {
             keep_place(places, view.path, app, mut kept)
         }
+        // Another editor that wrote its own place at the same moment may have undone it.
+        if idle == FOLLOW_TURNS * 2 && kept > 0 && !places.is_empty() && place_of(read_places(places), view.path) != .Some(kept) {
+            write_place(places, view.path, kept)
+        }
         if !open {
             return !app.ed.is_dirty() && !view.hides_changes()
         }
