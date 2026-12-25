@@ -1,16 +1,29 @@
+<p align="center"><img src=".github/header.svg" alt="blood-edit: a terminal text editor for code, logs and very big files" width="100%"></p>
+
 # blood-edit
 
-**A full-screen terminal text editor for Windows and Linux, written in Blood.** Run it in a terminal tab:
+[![CI](https://github.com/msalexms/blood-edit/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-edit/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-edit?color=d3202f)](https://github.com/msalexms/blood-edit/releases) ![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d3202f) ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+
+**A full-screen terminal text editor for Windows and Linux, written in Blood.**
 
 ```sh
 edit [OPTIONS] <path>
 ```
 
-A path with nothing there opens an empty document that is created on the first save.
+A path with nothing there opens an empty document that is created on the first save. It works by itself in any terminal, or inside of another program that draws the window around it.
 
-Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it. The editing itself comes from [blood-editor](https://github.com/msalexms/blood-editor), the colours from [blood-highlight](https://github.com/msalexms/blood-highlight), log times and searches in big files from [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch), and the terminal itself from [blood-console](https://github.com/msalexms/blood-console); this package is the front end.
+## Features
+
+- Code with syntax colours, indentation by file, comments, bookmarks and find and replace.
+- Logs: follow them as they grow, go to a time, jump between errors, list only the lines with a text, and move several together by time.
+- Files of any size: over 10 MB only a part is in memory at a time.
+- JSON laid out, and CSV and TSV as tables.
+- Up to 10 MB, saving never leaves half a file, and it warns when it changed on disk meanwhile.
+- Made to be embedded: a quiet bar, the state of the file in the title, and a second view of the same text.
 
 ## Build
+
+Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it.
 
 ```sh
 blood pkg lock
@@ -112,7 +125,7 @@ When stdin is not a terminal, it is left as it is and the bytes are read as type
 - A save replaces the file, so on Windows its custom permissions and alternate data streams are not carried over, nor on Linux its owner, ACLs and extended attributes.
 - Each key works on a copy of the text: near the 10 MB limit a key takes tens of milliseconds.
 
-## Develop
+## Development
 
 ```sh
 blood test
@@ -121,6 +134,15 @@ powershell -ExecutionPolicy Bypass -File e2e.ps1
 
 `.github/example.sh` does the same on Linux, on a pseudo-terminal. `e2e.ps1` builds `edit.exe`, drives it through stdin against files under `%TEMP%` and compares the saved bytes. `-Blood` names the compiler command and `-NoBuild` reuses the built program.
 
-## License
+## Related
+
+The editor is the front end of libraries that can be used on their own:
+
+- [blood-editor](https://github.com/msalexms/blood-editor): the buffer, the selection and the operations on lines.
+- [blood-highlight](https://github.com/msalexms/blood-highlight): the colours.
+- [blood-logtime](https://github.com/msalexms/blood-logtime) and [blood-filesearch](https://github.com/msalexms/blood-filesearch): times and searches in big files.
+- [blood-console](https://github.com/msalexms/blood-console): the terminal it runs in.
+
+## Licence
 
 MIT, see [LICENSE](LICENSE).
