@@ -17,6 +17,8 @@ pub enum Mode {
     ReplaceAsk
     GotoLine
     Filter
+    ReopenAs
+    SaveAs
 }
 
 /// What a key asked for that needs more than the text on hand; the caller does it.
@@ -39,6 +41,10 @@ pub enum Want {
     Follow
     /// The rows of a CSV or TSV file as a table.
     Table
+    /// The file read again, or when true written, in the encoding with this name.
+    Recode(str, bool)
+    /// The bytes of the file.
+    Bytes
     /// The next or previous line of a level outside the window of a big file.
     Level(u8, bool)
 }
@@ -91,6 +97,8 @@ pub struct App {
     listed: str
     origin: str
     origin_colour: Option<u32>
+    /// How the file is written on the disk.
+    encoding: textcodec.Encoding
 }
 
 pub fn App.new(source: str, name: str) -> App {
@@ -138,6 +146,7 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         listed: "",
         origin: "",
         origin_colour: .None,
+        encoding: .Utf8 { bom: false },
     }
 }
 
@@ -332,6 +341,7 @@ fn App.view_key(mut a: App, key: Key) -> Action {
         a.ed.set_cursor(a.ed.cursor())
         return .Continue
     }
+    if key is .Ctrl('b') && a.hits.is_empty() { return a.command('b') }
     if key is .Ctrl(c) {
         // A list is searched by going back and filtering again.
         let can = c == 'a' || c == 'c' || c == 'f' || (a.hits.is_empty() && (c == 'g' || c == 'l' || c == 't'))
@@ -415,6 +425,8 @@ fn App.command(mut a: App, c: u8) -> Action {
         a.open_prompt(.Filter)
     } else if c == 't' {
         a.want = .Follow
+    } else if c == 'b' {
+        if a.ed.is_dirty() { a.message = "Save or undo your changes first" } else { a.want = .Bytes }
     } else if c == '/' {
         let mark = a.syntax.comment()
         if mark.is_empty() {
@@ -550,6 +562,7 @@ fn App.prompt_key(mut a: App, key: Key) {
             if a.mode is .Find && (dir == .Up || dir == .Down) {
                 a.find_from_cursor(dir == .Down)
             }
+            if (a.mode is .ReopenAs | .SaveAs) && (dir == .Up || dir == .Down) { a.next_encoding(dir == .Down) }
         },
         .Ctrl(c) => {
             if a.mode is .Find && c == 'f' {
@@ -564,6 +577,15 @@ fn App.prompt_key(mut a: App, key: Key) {
         .F(_, _, _) => {},
         .Mouse(_, _, _) => {},
     }
+}
+
+/// Writes in the question the encoding after, or before, the one that is there.
+fn App.next_encoding(mut a: App, forward: bool) {
+    let all = textcodec.choices()
+    let now: Option<textcodec.Encoding> = if a.input.trim().is_empty() { .Some(a.encoding) } else { encoding_of(a.input) }
+    let at: u64 = 0
+    if now is .Some(e) { for i in 0..all.len() { if all[i] == e { at = i } } }
+    a.input = all[(at + (if forward { 1 } else { all.len() - 1 })) % all.len()].title()
 }
 
 fn first_line(s: str) -> str {
@@ -596,6 +618,9 @@ fn App.submit(mut a: App) {
             a.mode = .Edit
             a.message = "No match (replace is case-sensitive)"
         }
+    } else if mode is .ReopenAs | .SaveAs {
+        a.mode = .Edit
+        if !a.input.trim().is_empty() { a.want = .Recode(a.input.clone(), mode is .SaveAs) }
     } else if mode is .Filter {
         a.mode = .Edit
         if !a.input.is_empty() {

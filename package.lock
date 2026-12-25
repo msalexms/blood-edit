@@ -42,5 +42,13 @@ Lock {
       commit: "562b3f27cfd1ca6104b3f824645bbff614059e9f"
       hash: "blake3:773f529455396af88fefe7ca26435becad928b908997fac38e2b2b00386fbba1"
     }
+    LockedDep {
+      name: "textcodec"
+      url: "https://github.com/msalexms/blood-textcodec"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "36ba8281f9477bc6ed015206be361cfcfe29bfa2"
+      hash: "blake3:4269afda8bbe4f8f9ff285ccbace6cf6aa6702bbb242aa1c9329ebda012c4775"
+    }
   ]
 }

@@ -13,7 +13,9 @@ pub struct Document {
     path: str
     /// The text without the byte order mark.
     text: str
-    bom: bool
+    encoding: textcodec.Encoding
+    /// Some bytes were not of that encoding: saving would lose them.
+    lossy: bool = false
     /// The bytes on disk, `None` while the file does not exist.
     disk: Option<std.bytes.Bytes>
     /// What saving does to the text; see `Options`.
@@ -99,23 +101,27 @@ fn file_exists(path: str) -> bool needs { std.sys.Fs } fails { Refused } {
 
 /// Stands for a file that is only looked at.
 pub fn Document.view_only(path: str) -> Document {
-    Document { path: path.clone(), text: "", bom: false, disk: .None }
+    Document { path: path.clone(), text: "", encoding: plain_encoding(), disk: .None }
 }
 
+fn plain_encoding() -> textcodec.Encoding { textcodec.Encoding.Utf8 { bom: false } }
+
+/// Whether `path` is of bytes and not of text, from its start.
+pub fn is_binary(path: str) -> bool needs { std.sys.Fs } { textcodec.looks_binary(read_piece(path, 0, 8192)) }
+
 /// Reads `path`; a path with nothing there is a new, empty document.
-pub fn Document.open(path: str) -> Document needs { std.sys.Fs } fails { Refused } {
+pub fn Document.open(path: str) -> Document needs { std.sys.Fs } fails { Refused } { Document.open_as(path, .None)? }
+
+/// The same in the encoding that is given, whatever it looks like.
+pub fn Document.open_as(path: str, encoding: Option<textcodec.Encoding>) -> Document needs { std.sys.Fs } fails { Refused } {
     if !file_exists(path)? {
-        return Document { path: path.clone(), text: "", bom: false, disk: .None }
+        return Document { path: path.clone(), text: "", encoding: encoding ?? plain_encoding(), disk: .None }
     }
     let bytes = read_bytes(path)?
-    let all: str = try {
-        std.bytes.to_str(bytes.view_of())?
-    } catch {
-        std.Malformed { .. } => fail Refused { why: "$path is not valid UTF-8; it was left untouched" },
-    }
-    let bom = all.starts_with("﻿")
-    let text: str = if bom { all[3..all.len()].clone() } else { all }
-    Document { path: path.clone(), text, bom, disk: .Some(bytes) }
+    let how = encoding ?? textcodec.detect(bytes.view_of())
+    let read = textcodec.decode(bytes.view_of(), how)
+    let lossy = read.had_errors()
+    Document { path: path.clone(), text: read.text, encoding: how, lossy, disk: .Some(bytes) }
 }
 
 /// Whether the file no longer holds what was last read or written.
@@ -152,13 +158,25 @@ fn write_with_mode(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails
     std.sys.AtomicFile.commit_durable(move staged, std.os.SyncMode.Stable)?
 }
 
+/// The encoding that `typed` names, by its title in the menu, its name or another label.
+pub fn encoding_of(typed: str) -> Option<textcodec.Encoding> {
+    let wanted = typed.trim()
+    for e in textcodec.choices() { if std.text.eq_ignore_ascii_case(e.title(), wanted) { return .Some(e) } }
+    textcodec.from_label(wanted)
+}
+
+/// What to say of a file that has just been opened, when it is not plain UTF-8.
+pub fn Document.remark(d: Document) -> str {
+    if d.lossy { return "Some bytes are not ${d.encoding.title()}: only to read. F3 opens it with another encoding" }
+    if d.encoding.with_bom(false) == plain_encoding() || d.encoding.languages() == "Unicode" { "" } else { "It isn't UTF-8: opened as ${d.encoding.title()}" }
+}
+
 /// Writes `text` to a temporary file beside the target and renames it over the target.
 pub fn Document.save(mut d: Document, text: str) needs { std.sys.Fs } fails { Refused } {
     let out = std.bytes.Bytes.with_capacity(text.len() + 3)
-    if d.bom {
-        out.push_str("﻿")
+    try { out.push_bytes(textcodec.encode(text, d.encoding)?.view_of()) } catch {
+        e => fail Refused { why: "Not saved: ${e.message()}. Shift+F3 saves it with another encoding" },
     }
-    out.push_str(text)
     try {
         // A link is followed, so that its target is replaced and not the link.
         let target: str = d.path.clone()

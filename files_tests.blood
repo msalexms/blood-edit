@@ -40,7 +40,11 @@ fn check_refusals(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     bad.push_str("ab")
     bad.push_byte(0xFF)
     put("$dir/bad.bin", bad.view_of())?
-    assert open_refused("$dir/bad.bin").contains("not valid UTF-8")
+    // What isn't UTF-8 is taken for the usual text of Windows, and goes back as it was.
+    let other = try { Document.open("$dir/bad.bin")? } catch { Refused { .. } => { assert false; return } }
+    assert other.text == "abÿ" && !other.lossy && other.encoding == textcodec.Encoding.Windows1252 && other.remark().contains("windows-1252")
+    let cut = try { Document.open_as("$dir/bad.bin", .Some(.Utf8 { bom: false }))? } catch { Refused { .. } => { assert false; return } }
+    assert cut.lossy && cut.remark().contains("only to read")
 
     let big = std.bytes.Bytes.new()
     big.resize(MAX_FILE + 1, 'a')
@@ -115,5 +119,30 @@ test "saving keeps who can read the file" {
             assert std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 == mode
             assert std.sys.Fs.read_text(path)? == "b"
         }
+    }
+}
+
+fn check_encodings(dir: str) needs { std.sys.Fs } fails { std.sys.IoError, Refused } {
+    let path = "$dir/e.txt"
+    put(path, [0xFF, 0xFE, 0x61, 0x00, 0xF1, 0x00])?
+    let doc = Document.open(path)?
+    assert doc.text == "añ" && doc.remark().is_empty() && !is_binary(path)
+    doc.save("ñ€")?
+    assert std.sys.Fs.read(path)?.view_of() == [0xFFu8, 0xFE, 0xF1, 0x00, 0xAC, 0x20]
+    doc.encoding = encoding_of("windows-1252") ?? plain_encoding()
+    doc.save("ñ€")?
+    assert std.sys.Fs.read(path)?.view_of() == [0xF1u8, 0x80]
+    let why = try { doc.save("π")?; "" } catch { Refused { why } => why.clone() }
+    assert why.contains("can't hold") && std.sys.Fs.read(path)?.len() == 2
+    assert encoding_of("utf-16 le").is_some() && encoding_of("latin1").is_some() && encoding_of("nope").is_none()
+    put("$dir/b.bin", [0x4D, 0x5A, 0x00, 0x00, 0x03])?
+    assert is_binary("$dir/b.bin")
+}
+
+test "files in other encodings" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let dir = std.r#test.TempDir.with_prefix("edit-enc")?
+        defer dir.close_quiet()
+        check_encodings(dir.path())?
     }
 }

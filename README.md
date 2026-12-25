@@ -44,7 +44,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
 | `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user |
-| `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
+| `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language, the encoding and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
 | `--origin=TEXT`, `--origin-color=RRGGBB` | What the bar says about where the file is from |
 | `--lists=FOLDER` | Ctrl+T in a list of lines leaves it as a file in this folder, such as `ERROR - app.log`, for the program around the editor to open it apart |
 | `--read-only` | To look at the file, not to change it |
@@ -81,6 +81,9 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | Ctrl+/ | Comment or uncomment the selected lines, as the language of the file does |
 | Alt+Up, Alt+Down | Move the selected lines |
 | F4 | A `.csv` or `.tsv` file as a table, up to 10,000 rows. Enter goes to the row in the file, F4 or Esc goes back |
+| F3 | Read the file in another text encoding: Up and Down go through them, or type its name |
+| Shift+F3 | Save the file in another text encoding |
+| Ctrl+B | The bytes of the file as they are on disk, in hexadecimal |
 | F5 | Lay out JSON with one value per line. Numbers and strings stay as they were written |
 | Arrows, Home, End, PgUp, PgDn | Move; with Shift, select |
 | Ctrl+T in a list | With `--lists`, keep the list as a file of its own |
@@ -103,7 +106,8 @@ Code is highlighted according to the file name, or else its first lines; `.txt`,
 
 ## Files
 
-- Files of at most 10 MB are opened whole, and must be UTF-8: any other encoding is refused and left untouched.
+- Files of at most 10 MB are opened whole. UTF-8 and UTF-16 are recognised; other text is read as Windows-1252, or as what F3 says, and is saved as it was read. A character that the encoding doesn't have stops the save and leaves the file untouched.
+- A file that isn't text opens as bytes: 16 in a row with their offset and their characters, the first 64 MB of it, read-only. The arrows move, Ctrl+G goes to an offset (`0x1F40` or `8000`), Ctrl+C copies the selected bytes in hexadecimal, and Esc or Ctrl+B go back to the text if there is one.
 - A bigger file opens at its end. 1 MB of it is in memory at a time, and the window follows the cursor. With changes the window stays where it is until you save or undo them. Finding, going to a line or time and listing lines read the whole file; the editor does not answer meanwhile (about 4 seconds per GB here).
 - Saving a part of a big file writes it in the file itself, and moves what comes after if the length changed: up to the whole file is written again, and stopping it halfway damages it. It is refused if that part changed on disk meanwhile. A part with bytes that are not UTF-8, or with both kinds of line breaks, is read-only.
 - Saving any other file writes a temporary file beside the target and renames it over it. A symbolic link is followed.

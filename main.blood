@@ -33,10 +33,81 @@ fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs
         app.scroll_to_cursor()
         app.ed.mark_saved()
         app.message = "Saved"
+        if doc.encoding.languages() != "Unicode" {
+            // As every program does, by the standard; but it is not what was written.
+            let other = textcodec.Encoder.new(doc.encoding).substitutions(app.ed.text(), 1)
+            if !other.is_empty() {
+                let from: str = ""
+                from.push_scalar(other[0].scalar)
+                let to: str = ""
+                to.push_scalar(other[0].becomes)
+                app.message = "Saved, with \u{201C}$from\u{201D} as \u{201C}$to\u{201D}: ${doc.encoding.title()} has no other"
+            }
+        }
     } catch {
         Refused { why } => app.message = why.clone(),
     }
     overwrite = false
+}
+
+/// Reads the file again in another encoding, or writes it.
+fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_it: bool) needs { std.sys.Fs } {
+    let .Some(to) = encoding_of(name) else {
+        app.message = "That encoding isn't known. Up and Down go through those that are"
+        return
+    }
+    if save_it {
+        let before = doc.encoding
+        doc.encoding = to
+        save(mut app, mut doc, mut overwrite)
+        // A second Shift+F3 overwrites a file that changed, as Ctrl+S does.
+        if app.message.starts_with("Saved") { app.encoding = to } else { doc.encoding = before }
+        return
+    }
+    let fresh: Document = try { Document.open_as(doc.path, .Some(to))? } catch { Refused { why } => {
+        app.message = why.clone()
+        return
+    } }
+    fresh.trim = doc.trim
+    fresh.final_newline = doc.final_newline
+    doc = move fresh
+    app.renew(doc.text)
+    app.encoding = to
+    app.read_only = doc.lossy
+    app.message = if doc.lossy { doc.remark() } else { "Opened as ${to.title()}" }
+}
+
+/// Shows the bytes of the file until Escape or, with true, until the program is left.
+fn show_bytes(mut screen: console.Console, path: str, bar: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+    let .Some(h) = HexView.open(path) else { return false }
+    h.bar = bar
+    let decoder = Decoder.new()
+    let chunk = std.bytes.Bytes.new()
+    let seen: (u64, u64) = (0, 0)
+    loop {
+        let size = screen.size()
+        if size != seen {
+            seen = size
+            h.resize(size.0, size.1)
+            say(h.render())
+        }
+        chunk.clear()
+        let open: bool = screen.read(if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }, mut chunk)
+        let keys = if chunk.len() > 0 { decoder.feed(chunk.view_of()) } else { decoder.flush() }
+        for key in keys {
+            match h.handle(key) {
+                .Quit => return true,
+                .Back => return false,
+                .Continue => {},
+            }
+        }
+        if !h.copied.is_empty() {
+            say(clipboard_code(h.copied))
+            h.copied = ""
+        }
+        if keys.len() > 0 { say(h.render()) }
+        if !open { return true }
+    }
 }
 
 /// Applies `keys`; true when one of them quits.
@@ -56,6 +127,13 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
             say(render(app))
             app.message = ""
         }
+        if app.want is .Recode(name, save_it) {
+            let name: str = name.clone()
+            app.want = .Nothing
+            recode(mut app, mut doc, mut overwrite, name, save_it)
+            continue
+        }
+        if app.want is .Bytes { return false }
         view.serve(mut app)
         if action == .Save && view.big is .Some(_) {
             view.save_part(mut app, doc.trim)
@@ -101,6 +179,10 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         if keys.len() > 0 {
             if apply_keys(mut app, mut view, mut doc, mut overwrite, mut sync, keys) {
                 return true
+            }
+            if app.want is .Bytes {
+                app.want = .Nothing
+                if show_bytes(mut screen, view.path, app.bar) { return true }
             }
             redraw = true
         }
@@ -202,6 +284,14 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     if options.blank {
         return keep_blank(path)
     }
+    if is_binary(path) {
+        let screen = console.Console.enter()
+        say(ENTER_SCREEN)
+        while !show_bytes(mut screen, path, options.bar) && !options.bar {}
+        say(LEAVE_SCREEN)
+        screen.leave()
+        return 0
+    }
     let size = big_size(path)
     let doc: Document = if size is .Some(_) { Document.view_only(path) } else { try {
         Document.open(path)?
@@ -219,7 +309,9 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
     app.mirrored = !options.view.is_empty()
-    app.read_only = app.mirrored || options.read_only
+    app.read_only = app.mirrored || options.read_only || doc.lossy
+    app.encoding = doc.encoding
+    app.message = doc.remark()
     app.keeps = !options.lists.is_empty()
     view.lists = options.lists.clone()
     view.start(mut app)

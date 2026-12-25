@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0
+
+- Text in other encodings opens, and is saved as it was read: UTF-16, Windows and ISO code pages, Shift JIS, GBK and the rest of [textcodec](https://github.com/msalexms/blood-textcodec). F3 reads the file in another one and Shift+F3 saves it in another one. The status says which.
+- A file that isn't text opens as bytes in hexadecimal, and Ctrl+B shows those of any file.
+
 ## 0.17.0
 
 - `--lists=FOLDER`: a list of lines (Ctrl+L) can be kept as a file of its own there, with Ctrl+T or a press on the bar, for the program around the editor to open it apart.

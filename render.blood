@@ -169,7 +169,7 @@ pub fn position(text: str, b: [u8], cursor: u64) -> (u64, u64) {
 fn status_row(a: App, text: str, b: [u8]) -> str {
     let (line, column) = position(text, b, a.ed.cursor())
     let ending: str = if a.ed.is_crlf() { "CRLF" } else { "LF" }
-    let right: str = if a.place.is_empty() { "Ln $line, Col $column  $ending " } else { a.place.clone() }
+    let right: str = if a.place.is_empty() { "Ln $line, Col $column  ${a.encoding.title()}  $ending " } else { a.place.clone() }
     let mark: str = if a.ed.is_dirty() { " [+]" } else { "" }
     let out = std.bytes.Bytes.new()
     out.push_str(REVERSE)
@@ -205,6 +205,8 @@ fn prompt_text(a: App) -> Option<str> {
         .ReplaceWith => .Some("Replace with: ${a.input}"),
         .ReplaceAsk => .Some("Replace this match? y yes, n skip, a all, Esc stop "),
         .Filter => .Some("Show only lines with (use | for either): ${a.input}"),
+        .ReopenAs => .Some("Reopen with encoding (Up/Down to choose, now ${a.encoding.title()}): ${a.input}"),
+        .SaveAs => .Some("Save with encoding (Up/Down to choose, now ${a.encoding.title()}): ${a.input}"),
         .GotoLine => .Some("Go to line or time: ${a.input}"),
     }
 }

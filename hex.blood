@@ -1,0 +1,306 @@
+/// The bytes of a file that is not text: where they are, in hexadecimal and as letters. Only to look.
+namespace edit
+
+/// Most bytes that are read; of a bigger file, its start.
+pub const HEX_MAX: u64 = 67108864
+const ROW_BYTES: u64 = 16
+
+pub struct HexView {
+    name: str
+    bytes: Vec<u8>
+    /// The size of the whole file.
+    total: u64
+    /// Where the selection starts and ends, that one too.
+    anchor: u64 = 0
+    cursor: u64 = 0
+    top: u64 = 0
+    cols: u64 = 80
+    rows: u64 = 24
+    /// What is typed after Ctrl+G.
+    asked: Option<str> = .None
+    message: str = ""
+    copied: str = ""
+    /// One quiet row at the foot, as the one of [[edit.App]].
+    bar: bool = false
+}
+
+@derive(Copy, std.Eq)
+pub enum HexAction {
+    Continue
+    /// Escape, with nothing to leave before.
+    Back
+    Quit
+}
+
+/// The start of `path`, `None` when it can't be read.
+pub fn HexView.open(path: str) -> Option<HexView> needs { std.sys.Fs } {
+    let total = size_of(path)
+    let bytes = Vec.new<u8>()
+    while bytes.len() < std.num.min(total, HEX_MAX) {
+        let some = read_piece(path, bytes.len(), std.num.min(std.num.min(total, HEX_MAX) - bytes.len(), 4194304))
+        if some.is_empty() { break }
+        bytes.extend(some.view_of())
+    }
+    if bytes.is_empty() && total > 0 { return .None }
+    .Some(HexView { name: path.clone(), bytes, total })
+}
+
+pub fn HexView.resize(mut h: HexView, cols: u64, rows: u64) {
+    h.cols = std.num.max(cols, 1)
+    h.rows = std.num.max(rows, 1)
+    h.reveal()
+}
+
+fn HexView.text_rows(h: HexView) -> u64 { if h.rows > 1 { h.rows - 1 } else { 1 } }
+
+fn HexView.reveal(mut h: HexView) {
+    let row = h.cursor / ROW_BYTES
+    if row < h.top { h.top = row } else if row >= h.top + h.text_rows() { h.top = row + 1 - h.text_rows() }
+}
+
+fn HexView.selection(h: HexView) -> (u64, u64) { (std.num.min(h.anchor, h.cursor), std.num.max(h.anchor, h.cursor)) }
+
+fn hex_text(n: u64, wide: u64) -> str {
+    let digits = std.bytes.of_str("0123456789ABCDEF")
+    let back = std.bytes.Bytes.new()
+    let left = n
+    while left > 0 || back.len() < std.num.max(wide, 1) {
+        back.push_byte(digits[left % 16])
+        left /= 16
+    }
+    let out = std.bytes.Bytes.new()
+    let i = back.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(back.byte(i))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// `0x1F40`, `1F40h` or `8000`.
+pub fn parse_offset(typed: str) -> Option<u64> {
+    let s = std.text.ascii_lower_str(typed.trim().clone()).replace("_", "").replace(" ", "")
+    let hex = s.starts_with("0x") || s.ends_with("h")
+    let digits: str = if s.starts_with("0x") { s[2..s.len()].clone() } else if hex { s[0..s.len() - 1].clone() } else { s.clone() }
+    if digits.is_empty() || digits.len() > 15 { return .None }
+    let base: u64 = if hex { 16 } else { 10 }
+    let n: u64 = 0
+    for c in std.bytes.of_str(digits) {
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else { 99 }
+        if d >= base { return .None }
+        n = n * base + d
+    }
+    .Some(n)
+}
+
+/// Digits of the first column.
+fn HexView.wide(h: HexView) -> u64 { std.num.max(hex_text(std.num.max(h.total, 1) - 1, 1).len(), 8) }
+/// The column of byte `i` of its row, in hexadecimal and as a letter.
+fn HexView.hex_at(h: HexView, i: u64) -> u64 { h.wide() + 2 + i * 3 + (if i >= 8 { 1 } else { 0 }) }
+fn HexView.letter_at(h: HexView, i: u64) -> u64 { h.hex_at(ROW_BYTES) + 1 + i }
+
+/// The byte at a place of the screen, the nearest one of its row.
+fn HexView.byte_at(h: HexView, col: u64, row: u64) -> u64 {
+    let i: u64 = 0
+    if col + 1 >= h.letter_at(0) {
+        i = std.num.min(col.saturating_sub(h.letter_at(0)), ROW_BYTES - 1)
+    } else {
+        while i + 1 < ROW_BYTES && col >= h.hex_at(i + 1) { i += 1 }
+    }
+    std.num.min((h.top + row) * ROW_BYTES + i, h.bytes.len().saturating_sub(1))
+}
+
+/// The selection as `4D 5A 90`.
+fn HexView.selected_text(h: HexView) -> str {
+    let out = std.bytes.Bytes.new()
+    let (from, to) = h.selection()
+    for i in from..std.num.min(to + 1, h.bytes.len()) {
+        if i > from { out.push_str(" ") }
+        out.push_str(hex_text(h.bytes[i].to_u64(), 2))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn HexView.handle(mut h: HexView, key: Key) -> HexAction {
+    h.message = ""
+    if key is .Ctrl(c) && (c == 'q' || c == 'w') { return .Quit }
+    if h.asked.is_some() {
+        let typed: str = h.asked.clone() ?? ""
+        match key {
+            .Char(s) => h.asked = .Some("$typed$s"),
+            .Paste(s) => h.asked = .Some("$typed${first_line(s)}"),
+            .Backspace => h.asked = .Some(typed[0..typed.floor_char_boundary(typed.len().saturating_sub(1))].clone()),
+            .Escape => h.asked = .None,
+            .Enter => {
+                h.asked = .None
+                match parse_offset(typed) {
+                    .Some(at) if at < h.bytes.len() => {
+                        h.cursor = at
+                        h.anchor = at
+                        h.top = (at / ROW_BYTES).saturating_sub(h.text_rows() / 2)
+                    },
+                    .Some(_) => h.message = "The file, or what is shown of it, is shorter",
+                    .None => h.message = "Type an offset, such as 0x1F40 or 8000",
+                }
+            },
+            _ => {},
+        }
+        return .Continue
+    }
+    match key {
+        .Escape => return .Back,
+        .Ctrl(c) => {
+            if c == 'b' { return .Back }
+            if c == 'g' { h.asked = .Some("") }
+            if c == 'c' && !h.bytes.is_empty() {
+                h.copied = h.selected_text()
+                h.message = if clipboard_code(h.copied).is_empty() { "Too much to copy" } else { "Copied" }
+            }
+            if c == 'a' {
+                h.anchor = 0
+                h.cursor = h.bytes.len().saturating_sub(1)
+            }
+        },
+        .Move(dir, ctrl, shift) => {
+            let last = h.bytes.len().saturating_sub(1)
+            let page = h.text_rows() * ROW_BYTES
+            let row = h.cursor - h.cursor % ROW_BYTES
+            h.cursor = std.num.min(last, match dir {
+                .Left => h.cursor.saturating_sub(1),
+                .Right => h.cursor + 1,
+                .Up => if h.cursor >= ROW_BYTES { h.cursor - ROW_BYTES } else { h.cursor },
+                .Down => if h.cursor + ROW_BYTES <= last { h.cursor + ROW_BYTES } else { h.cursor },
+                .PageUp => h.cursor.saturating_sub(page),
+                .PageDown => h.cursor + page,
+                .Home => if ctrl { 0 } else { row },
+                .End => if ctrl { last } else { row + ROW_BYTES - 1 },
+            })
+            if !shift { h.anchor = h.cursor }
+            h.reveal()
+        },
+        .Mouse(act, col, row) => {
+            let count = (h.bytes.len() + ROW_BYTES - 1) / ROW_BYTES
+            match act {
+                .WheelUp => h.top = h.top.saturating_sub(WHEEL),
+                .WheelDown => h.top = std.num.min(h.top + WHEEL, count.saturating_sub(h.text_rows())),
+                .Press | .Drag => if row < h.text_rows() {
+                    h.cursor = h.byte_at(col, row)
+                    if act == .Press { h.anchor = h.cursor }
+                },
+            }
+        },
+        _ => {},
+    }
+    .Continue
+}
+
+/// Zeros fade, letters are plain, and the rest has a colour, so that the structure shows.
+fn byte_colour(b: u8) -> str { if b == 0 { "2" } else if b >= 32 && b < 127 { "0" } else if b == 255 { "33" } else { "36" } }
+
+/// `text` in the colour of byte `b`, reversed when it is selected. `ink` is the last code written.
+fn push_byte_text(mut out: std.bytes.Bytes, mut ink: str, text: str, b: u8, lit: bool) {
+    let code: str = if lit { "0;7" } else { byte_colour(b) }
+    if code != ink {
+        out.push_str("\x1b[0;${code}m")
+        ink = code
+    }
+    out.push_str(text)
+}
+
+/// Each row of the screen; what doesn't fit at the right is cut.
+pub fn HexView.render_rows(h: HexView) -> Vec<str> {
+    let rows: Vec<str> = []
+    let (from, to) = h.selection()
+    for row in 0..h.text_rows() {
+        let start = (h.top + row) * ROW_BYTES
+        let out = std.bytes.Bytes.new()
+        if start < h.bytes.len() || start == 0 {
+            let end = std.num.min(start + ROW_BYTES, h.bytes.len())
+            if h.wide() < h.cols { out.push_str("$DIM${hex_text(start, h.wide())}$RESET") }
+            let col = h.wide()
+            let ink: str = ""
+            for i in start..end {
+                let at = h.hex_at(i - start)
+                if at + 2 > h.cols { break }
+                let lit = i >= from && i <= to
+                // The space between two selected bytes is selected too.
+                let joined = lit && i > start && i > from
+                if joined { push_byte_text(mut out, mut ink, if at - col == 2 { "  " } else { " " }, 0, true) } else {
+                    out.push_str(RESET)
+                    ink = "0"
+                    push_spaces(mut out, at - col)
+                }
+                push_byte_text(mut out, mut ink, hex_text(h.bytes[i].to_u64(), 2), h.bytes[i], lit)
+                col = at + 2
+            }
+            out.push_str(RESET)
+            ink = "0"
+            for i in start..end {
+                let at = h.letter_at(i - start)
+                if at + 1 > h.cols { break }
+                push_spaces(mut out, at - col)
+                let b = h.bytes[i]
+                let letter = std.bytes.Bytes.new()
+                if b >= 32 && b < 127 { letter.push_byte(b) } else { letter.push_str("·") }
+                push_byte_text(mut out, mut ink, std.text.from_utf8_lossy(letter.view_of()), b, i >= from && i <= to)
+                col = at + 1
+            }
+            out.push_str(RESET)
+        }
+        rows.push(std.text.from_utf8_lossy(out.view_of()))
+    }
+    if h.rows > 1 { rows.push(h.foot()) }
+    rows
+}
+
+fn HexView.foot(h: HexView) -> str {
+    let out = std.bytes.Bytes.new()
+    let room = h.cols - 1
+    if h.asked is .Some(typed) {
+        let _ = push_safe(mut out, "Go to offset (0x1F40 or 8000): $typed", room)
+        return std.text.from_utf8_lossy(out.view_of())
+    }
+    let (from, to) = h.selection()
+    let note: str = if !h.message.is_empty() { h.message.clone() } else if h.bytes.is_empty() { "Empty file" } else {
+        let v = h.bytes[h.cursor]
+        let some: str = if to > from { "  ·  ${to - from + 1} bytes selected" } else { "" }
+        let cut: str = if h.bytes.len() < h.total { "  ·  first ${HEX_MAX / 1048576} MB shown" } else { "" }
+        "Offset 0x${hex_text(h.cursor, 1)} (${h.cursor})  ·  0x${hex_text(v.to_u64(), 2)} = $v$some$cut"
+    }
+    out.push_str(if h.bar { "\x1b[33m " } else { "$REVERSE " })
+    let used: u64 = 1 + push_safe(mut out, if h.bar { "BINARY" } else { "BINARY  ${tail_of(h.name, 40)}" }, room.saturating_sub(1))
+    out.push_str(if h.bar { "\x1b[0;2m" } else { "" })
+    used += push_safe(mut out, "  $note", room.saturating_sub(used))
+    let right = "${size_text(h.total)}  ^G offset  ^C copy"
+    if used + 2 + right.len() < room {
+        push_spaces(mut out, room - used - right.len())
+        out.push_str(right)
+        used = room
+    }
+    if !h.bar { push_spaces(mut out, h.cols.saturating_sub(used)) }
+    out.push_str(RESET)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn HexView.render(h: HexView) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\x1b[?2026h\x1b[?25l")
+    if h.bar {
+        out.push_str("\x1b]2;")
+        let at: u64 = 0
+        for i in 0..h.name.len() { if h.name.byte(i) == '/' || h.name.byte(i) == '\\' { at = i + 1 } }
+        let _ = push_safe(mut out, h.name[at..h.name.len()], 200)
+        out.push_str("\x07")
+    }
+    let n: u64 = 0
+    for row in h.render_rows() {
+        n += 1
+        out.push_str("\x1b[$n;1H\x1b[0m\x1b[2K")
+        out.push_str(row)
+    }
+    if h.asked is .Some(typed) {
+        out.push_str("\x1b[$n;${std.num.min(33 + column_of(typed, 0, typed.len()), h.cols)}H\x1b[?25h")
+    }
+    out.push_str("\x1b[?2026l")
+    std.text.from_utf8_lossy(out.view_of())
+}

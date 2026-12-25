@@ -192,7 +192,7 @@ test "gutter, tilde rows, status and help" {
     assert rows[0].contains("one")
     assert rows[2].contains("~")
     assert rows[6].contains("t.txt")
-    assert rows[6].contains("Ln 1, Col 1  LF")
+    assert rows[6].contains("Ln 1, Col 1  UTF-8  LF")
     assert rows[7].contains("^S save")
     let _ = press(mut a, "x")
     assert screen(a).contains("[+]")
@@ -385,4 +385,22 @@ test "what is copied is told to the terminal, and Ctrl+K deletes lines" {
     assert clipboard_code("") == ""
     let _ = a.handle(Key.Ctrl('k'))
     assert a.ed.to_text() == "cd\n"
+}
+
+test "asking for an encoding" {
+    let a = App.new("one", "a.txt")
+    let _ = press(mut a, "\x1bOR")
+    assert a.mode == .ReopenAs && (prompt_text(a) ?? "").contains("now UTF-8")
+    let _ = press(mut a, "\x1b[B")
+    assert a.input == "UTF-8 BOM"
+    let _ = press(mut a, "\r")
+    assert a.want is .Recode(name, save) && name == "UTF-8 BOM" && !save
+    a.want = .Nothing
+    let _ = press(mut a, "x")
+    let _ = press(mut a, "\x1bOR")
+    assert a.mode == .Edit && a.message.contains("Save or undo")
+    let _ = press(mut a, "\x1b[1;2R")
+    assert a.mode == .SaveAs
+    let _ = press(mut a, "latin1\r")
+    assert a.want is .Recode(other, saves) && other == "latin1" && saves
 }

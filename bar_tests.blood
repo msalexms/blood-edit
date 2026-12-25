@@ -23,7 +23,7 @@ test "the quiet bar takes one row and says the place, the origin and how the fil
     let rows = render_rows(a)
     assert rows.len() == 6
     let bar = bare(rows[5])
-    assert bar.starts_with(" Ln 1, Col 1  ● This PC ") && bar.ends_with(" Spaces: 4  Wrap: off  Rust  LF")
+    assert bar.starts_with(" Ln 1, Col 1  ● This PC ") && bar.ends_with(" Spaces: 4  Wrap: off  Rust  UTF-8  LF")
     assert column_of(bar, 0, bar.len()) == 79
     let _ = press(mut a, "x")
     assert bare(render_rows(a)[5]).contains("● modified")

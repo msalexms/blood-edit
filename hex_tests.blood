@@ -1,0 +1,79 @@
+namespace edit
+
+fn hex_of(move bytes: Vec<u8>) -> HexView {
+    let h = HexView { name: "/srv/a.bin", total: bytes.len(), bytes }
+    h.resize(100, 5)
+    h
+}
+
+fn counted(n: u64) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for i in 0..n { out.push((i % 256).to_u8()) }
+    out
+}
+
+test "the bytes with their place and their letters" {
+    let h = hex_of(counted(100))
+    let rows = h.render_rows()
+    assert rows.len() == 5
+    assert bare(rows[2]) == "00000020  20 21 22 23 24 25 26 27  28 29 2A 2B 2C 2D 2E 2F   !\"#$$%&'()*+,-./"
+    assert bare(rows[0]).contains("00 01 02") && bare(rows[0]).ends_with("····")
+    assert bare(rows[4]).contains("Offset 0x0 (0)  ·  0x00 = 0")
+    let last = hex_of([0x4D, 0x5A])
+    assert bare(last.render_rows()[0]).starts_with("00000000  4D 5A ") && bare(last.render_rows()[0]).ends_with("MZ") && last.render_rows()[1].is_empty()
+    assert bare(hex_of([]).render_rows()[4]).contains("Empty file")
+}
+
+test "moving, selecting and copying bytes" {
+    let h = hex_of(counted(300))
+    let _ = h.handle(.Move(.Down, false, false))
+    let _ = h.handle(.Move(.Right, false, true))
+    let _ = h.handle(.Move(.Right, false, true))
+    assert h.selected_text() == "10 11 12" && bare(h.render_rows()[4]).contains("3 bytes selected")
+    let _ = h.handle(.Ctrl('c'))
+    assert h.copied == "10 11 12"
+    let _ = h.handle(.Move(.End, true, false))
+    assert h.cursor == 299 && h.top == 15
+    let _ = h.handle(.Move(.Down, false, false))
+    assert h.cursor == 299
+    let _ = h.handle(.Move(.Home, false, false))
+    assert h.cursor == 288
+    assert h.handle(.Escape) == .Back && h.handle(.Ctrl('w')) == .Quit
+}
+
+test "the mouse finds a byte in both columns" {
+    let h = hex_of(counted(300))
+    for i in 0..16u64 {
+        let _ = h.handle(.Mouse(.Press, h.hex_at(i), 1))
+        assert h.cursor == 16 + i
+        let _ = h.handle(.Mouse(.Press, h.letter_at(i), 2))
+        assert h.cursor == 32 + i
+    }
+    let _ = h.handle(.Mouse(.Press, h.hex_at(2), 0))
+    let _ = h.handle(.Mouse(.Drag, h.hex_at(4), 0))
+    assert h.selected_text() == "02 03 04"
+    let _ = h.handle(.Mouse(.WheelDown, 0, 0))
+    assert h.top > 0
+    for _ in 0..20u64 { let _ = h.handle(.Mouse(.WheelDown, 0, 0)) }
+    assert h.top == 15
+}
+
+test "going to an offset" {
+    assert parse_offset("0x1F40") == .Some(8000) && parse_offset("8000") == .Some(8000) && parse_offset(" 1f 40h ") == .Some(8000)
+    assert parse_offset("1F40").is_none() && parse_offset("").is_none() && parse_offset("0x").is_none() && parse_offset("-1").is_none()
+    let h = hex_of(counted(300))
+    let _ = h.handle(.Ctrl('g'))
+    for c in ["0", "x", "f", "f", "f"] { let _ = h.handle(.Char(c.clone())) }
+    assert bare(h.render_rows()[4]).ends_with("0xfff")
+    let _ = h.handle(.Backspace)
+    let _ = h.handle(.Enter)
+    assert h.cursor == 255 && h.asked.is_none()
+}
+
+test "a narrow screen never gets more than its columns" {
+    let h = hex_of(counted(300))
+    for cols in 1..110u64 {
+        h.resize(cols, 4)
+        for row in h.render_rows() { assert column_of(bare(row), 0, bare(row).len()) <= cols }
+    }
+}

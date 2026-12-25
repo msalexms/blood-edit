@@ -97,6 +97,8 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
         .Follow => v.follow(mut app),
         .Keep => v.keep(mut app),
         .Table => v.table(mut app),
+        // Those are of the whole program: see `main`.
+        .Recode(_, _) | .Bytes => {},
         .Level(level, forward) => v.find_level(mut app, level, forward),
     }
     v.tell_place(mut app)
@@ -142,7 +144,8 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
     }
     if v.big is .None && size <= MAX_FILE {
         // Half a character may have been written: it is read again next time.
-        let fresh: Document = try { Document.open(v.path)? } catch { _ => return false }
+        let fresh: Document = try { Document.open_as(v.path, .Some(doc.encoding))? } catch { _ => return false }
+        if fresh.lossy && !doc.lossy { return false }
         fresh.trim = doc.trim
         fresh.final_newline = doc.final_newline
         doc = move fresh
@@ -171,7 +174,8 @@ pub fn View.reread(mut v: View, mut app: App, mut doc: Document) -> bool needs {
         return false
     }
     // Half written, or no longer text: it is looked at again when it changes.
-    let fresh: Document = try { Document.open(v.path)? } catch { _ => return false }
+    let fresh: Document = try { Document.open_as(v.path, .Some(doc.encoding))? } catch { _ => return false }
+    if fresh.lossy && !doc.lossy { return false }
     v.seen = now
     if fresh.disk is .Some(new) && doc.disk is .Some(old) && new.view_of() == old.view_of() {
         return false

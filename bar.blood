@@ -8,6 +8,7 @@ enum Press {
     Book
     Wrap
     Keep
+    Encoding
 }
 
 /// A piece of the bar, in one colour (what goes between `\x1b[` and `m`).
@@ -54,6 +55,7 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
     if a.cols >= 64 { right.push(Chip { text: if a.ed.config.use_spaces { "Spaces: ${a.ed.config.tab_width}" } else { "Tabs: ${a.ed.config.tab_width}" }, colour: QUIET }) }
     if a.cols >= 52 { right.push(Chip { text: if a.style.wrap { "Wrap: on" } else { "Wrap: off" }, colour: QUIET, does: .Wrap }) }
     if a.cols >= 30 { right.push(Chip { text: language_name(a.syntax.lang), colour: QUIET }) }
+    if a.cols >= 60 && !a.big && a.hits.is_empty() { right.push(Chip { text: a.encoding.title(), colour: QUIET, does: .Encoding }) }
     if a.cols >= 75 { right.push(Chip { text: if a.ed.is_crlf() { "CRLF" } else { "LF" }, colour: QUIET }) }
     (left, right)
 }
@@ -122,6 +124,7 @@ fn App.press_bar(mut a: App, col: u64) {
             .Book => a.go_to_book(true),
             .Wrap => a.toggle_wrap(),
             .Keep => a.want = .Keep,
+            .Encoding => a.ask_encoding(false),
         }
         return
     }
