@@ -192,6 +192,7 @@ pub fn App.table(base: App, separator: u8) -> Option<App> {
     t.read_only = true
     t.numbered = false
     t.style.tint = base.style.tint
+    t.barred_as(base)
     t.resize(base.cols, base.rows)
     t.go_to_line(here)
     t.centre()

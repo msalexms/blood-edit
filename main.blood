@@ -191,7 +191,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--blank] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar] [--origin=TEXT] [--origin-color=RRGGBB] [--blank] <path>")
         return 1
     }
     let path = options.path.clone()
@@ -208,6 +208,9 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
         },
     } }
     let app = App.styled(doc.text, doc.path, options.style)
+    app.bar = options.bar
+    app.origin = options.origin.clone()
+    app.origin_colour = options.origin_colour
     doc.trim = options.trim
     doc.final_newline = options.final_newline
     let view = View.new(path, size)

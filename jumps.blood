@@ -160,10 +160,7 @@ fn App.jump_key(mut a: App, key: Key) -> bool {
             } else if n == 4 {
                 a.want = if a.hits.is_empty() { Want.Table } else { Want.Back }
             } else if n == 9 {
-                a.style.wrap = !a.style.wrap
-                a.left = 0
-                a.top_part = 0
-                a.message = if a.style.wrap { "Long lines go on in the next row" } else { "Long lines scroll sideways" }
+                a.toggle_wrap()
             }
             true
         },
@@ -310,6 +307,13 @@ fn App.move_books(mut a: App, old: str) {
     a.books = kept
 }
 
+fn App.toggle_wrap(mut a: App) {
+    a.style.wrap = !a.style.wrap
+    a.left = 0
+    a.top_part = 0
+    a.message = if a.style.wrap { "Long lines go on in the next row" } else { "Long lines scroll sideways" }
+}
+
 fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
     let text = a.ed.text()
     let bytes = std.bytes.of_str(text)
@@ -337,6 +341,7 @@ fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
         return
     }
     if act != .Drag && row >= height {
+        if a.bar && act == .Press { a.press_bar(col) }
         return
     }
     a.goal = .None

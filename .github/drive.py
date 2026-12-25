@@ -57,6 +57,17 @@ assert b"Ln 1, Col 2" in shown, shown
 keys("\x11")
 assert run.wait(5) == 0
 
+# The quiet bar, that says when the lines wrap.
+run = subprocess.Popen([edit, "--bar", "--origin=This PC", path], stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+shown = b""
+look(1.0)
+assert b"This PC" in shown and b"Wrap: off" in shown, shown
+shown = b""
+keys("\x1b[20~")
+assert b"Wrap: on" in shown, shown
+keys("\x11")
+assert run.wait(5) == 0
+
 # Another editor shows what is typed here before it is saved, and closes with this one.
 shared = path + ".mirror"
 run = subprocess.Popen([edit, "--mirror=" + shared, path], stdin=slave, stdout=slave, stderr=slave, close_fds=True)

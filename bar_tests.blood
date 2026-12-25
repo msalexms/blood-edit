@@ -1,0 +1,71 @@
+namespace edit
+
+fn barred(source: str, name: str, cols: u64) -> App {
+    let a = App.new(source, name)
+    a.bar = true
+    a.origin = "● This PC"
+    a.resize(cols, 6)
+    a
+}
+
+fn bare(row: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let inside = false
+    for b in std.bytes.of_str(row) {
+        if b == 27 { inside = true } else if inside { if b == 'm' { inside = false } } else { out.push_byte(b) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "the quiet bar takes one row and says the place, the origin and how the file is written" {
+    let a = barred("fn main() {}\n", "a.rs", 80)
+    assert a.text_rows() == 5
+    let rows = render_rows(a)
+    assert rows.len() == 6
+    let bar = bare(rows[5])
+    assert bar.starts_with(" Ln 1, Col 1  ● This PC ") && bar.ends_with(" Spaces: 4  Wrap: off  Rust  LF")
+    assert column_of(bar, 0, bar.len()) == 79
+    let _ = press(mut a, "x")
+    assert bare(render_rows(a)[5]).contains("● modified")
+}
+
+test "with less room the least useful goes, and what is long is cut" {
+    let a = barred("a", "a.txt", 40)
+    let bar = bare(render_rows(a)[5])
+    assert bar.contains("Plain text") && !bar.contains("Wrap") && !bar.contains("LF")
+    a.origin = "● a-machine-with-a-very-long-name · somebody@somewhere"
+    bar = bare(render_rows(a)[5])
+    assert column_of(bar, 0, bar.len()) <= 39 && bar.ends_with("Plain text")
+    for cols in 1..30 {
+        a.resize(cols, 6)
+        assert column_of(bare(render_rows(a)[5]), 0, bare(render_rows(a)[5]).len()) <= cols
+    }
+}
+
+test "a press on the bar changes the wrap and goes to the bookmarks" {
+    let a = barred("one\ntwo\nthree", "a.txt", 80)
+    let bar = bare(render_rows(a)[5])
+    let at = column_of(bar, 0, bar.find("Wrap") ?? 0)
+    a.mouse(.Press, at + 1, 5)
+    assert a.style.wrap && bare(render_rows(a)[5]).contains("Wrap: on")
+    a.message = ""
+    a.toggle_book(2)
+    a.message = ""
+    bar = bare(render_rows(a)[5])
+    a.mouse(.Press, column_of(bar, 0, bar.find("◆") ?? 0), 5)
+    assert a.cursor_line() == 2
+}
+
+test "the options of the bar" {
+    let .Some(o) = parse_options(["--bar", "--origin=web · eva@h", "--origin-color=4a90e2", "a.md"]) else { assert false; return }
+    assert o.bar && o.origin == "web · eva@h" && o.origin_colour == .Some(0x4A90E2u32)
+    assert parse_options(["--origin-color=red", "a.md"]).is_none()
+}
+
+test "a question takes the place of the bar" {
+    let a = barred("one", "a.txt", 60)
+    let _ = press(mut a, "\x06")
+    assert render_rows(a)[5].starts_with("Find (")
+    let (row, _) = cursor_screen(a)
+    assert row == 6
+}

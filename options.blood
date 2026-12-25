@@ -37,6 +37,11 @@ pub struct Options {
     /// another; empty for neither.
     mirror: str = ""
     view: str = ""
+    /// A quiet bar at the foot, for an editor inside of another program; and where the file is from,
+    /// with its colour.
+    bar: bool = false
+    origin: str = ""
+    origin_colour: Option<u32> = .None
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -69,6 +74,13 @@ pub fn parse_options(args: [str]) -> Option<Options> {
             o.style.wrap = true
         } else if arg == "--blank" {
             o.blank = true
+        } else if arg == "--bar" {
+            o.bar = true
+        } else if arg.starts_with("--origin=") {
+            o.origin = arg[9..arg.len()].clone()
+        } else if arg.starts_with("--origin-color=") {
+            let .Some(c) = colour(arg, 15) else { return .None }
+            o.origin_colour = .Some(c)
         } else if arg == "--trim" {
             o.trim = true
         } else if arg == "--final-newline" {

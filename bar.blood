@@ -1,0 +1,142 @@
+/// The quiet bar, for an editor inside of another program: one row at the foot with the place, the
+/// bookmarks, where the file is from and how it is written. Parts of it can be clicked.
+namespace edit
+
+@derive(Copy, std.Eq)
+enum Press {
+    Nothing
+    Book
+    Wrap
+}
+
+/// A piece of the bar, in one colour (what goes between `\x1b[` and `m`).
+struct Chip {
+    text: str
+    colour: str
+    does: Press = .Nothing
+}
+
+const GAP: u64 = 2
+const YELLOW: str = "33"
+const BLUE: str = "34"
+const QUIET: str = "2"
+
+/// From left to right, those of the left and those of the right. The least useful of the right go
+/// first as there is less room.
+fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    let left = Vec.new<Chip>()
+    if a.place.is_empty() {
+        let (line, column) = position(text, bytes.view_of(), a.ed.cursor())
+        left.push(Chip { text: "Ln $line, Col $column", colour: QUIET })
+    } else {
+        left.push(Chip { text: a.place.trim(), colour: QUIET })
+    }
+    let (from, to) = a.ed.selection()
+    if to > from { left.push(Chip { text: "${text[from..to].char_count()} selected", colour: QUIET }) }
+    if a.read_only && a.cols >= 40 { left.push(Chip { text: "READ-ONLY", colour: YELLOW }) }
+    if a.following { left.push(Chip { text: "● Live", colour: "32" }) }
+    if !a.books.is_empty() { left.push(Chip { text: "◆ ${a.books.len()}", colour: BLUE, does: .Book }) }
+    if a.ed.is_dirty() { left.push(Chip { text: "● modified", colour: YELLOW }) }
+    if !a.message.is_empty() {
+        left.push(Chip { text: a.message.clone(), colour: "0" })
+    } else if !a.hits.is_empty() {
+        // A list says of what.
+        left.push(Chip { text: a.name.clone(), colour: QUIET })
+    } else if !a.origin.is_empty() {
+        left.push(Chip { text: a.origin.clone(), colour: if a.origin_colour is .Some(c) { "38;2;${c >> 16};${(c >> 8) & 255};${c & 255}" } else { QUIET } })
+    }
+    let right = Vec.new<Chip>()
+    if a.cols >= 88 { right.push(Chip { text: size_text(text.len()), colour: QUIET }) }
+    if a.cols >= 64 { right.push(Chip { text: if a.ed.config.use_spaces { "Spaces: ${a.ed.config.tab_width}" } else { "Tabs: ${a.ed.config.tab_width}" }, colour: QUIET }) }
+    if a.cols >= 52 { right.push(Chip { text: if a.style.wrap { "Wrap: on" } else { "Wrap: off" }, colour: QUIET, does: .Wrap }) }
+    if a.cols >= 30 { right.push(Chip { text: language_name(a.syntax.lang), colour: QUIET }) }
+    if a.cols >= 75 { right.push(Chip { text: if a.ed.is_crlf() { "CRLF" } else { "LF" }, colour: QUIET }) }
+    (left, right)
+}
+
+fn chip_width(c: Chip) -> u64 { column_of(c.text, 0, c.text.len()) }
+
+/// Where each piece goes: its column, how many it takes and what it is. What doesn't fit on the left
+/// is cut, and gone when there is no room for a letter of it.
+fn laid_out(a: App) -> Vec<(u64, u64, Chip)> {
+    let (left, right) = chips(a)
+    let wide: u64 = 1
+    for c in right { wide += chip_width(c) + GAP }
+    let end: u64 = if a.cols > wide { a.cols - wide } else { 0 }
+    let out = Vec.new<(u64, u64, Chip)>()
+    let at: u64 = 1
+    for c in left {
+        if at + 1 >= end { break }
+        let room = std.num.min(chip_width(c), end - at)
+        out.push((at, room, c.clone()))
+        at += room + GAP
+    }
+    if end == 0 { return out }
+    at = end + GAP
+    for c in right {
+        let room = chip_width(c)
+        out.push((at, room, c.clone()))
+        at += room + GAP
+    }
+    out
+}
+
+fn bar_row(a: App) -> str {
+    let out = std.bytes.Bytes.new()
+    if prompt_text(a) is .Some(p) {
+        let room: u64 = if a.cols > 0 { a.cols - 1 } else { 0 }
+        let _ = push_safe(mut out, if a.message.is_empty() { tail_of(p, room) } else { a.message.clone() }, room)
+        return std.text.from_utf8_lossy(out.view_of())
+    }
+    let at: u64 = 0
+    for (from, room, c) in laid_out(a) {
+        if from + room > a.cols || from < at { continue }
+        push_spaces(mut out, from - at)
+        out.push_str("\x1b[${c.colour}m")
+        at = from + push_safe(mut out, c.text, room)
+        out.push_str(RESET)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// What a press on column `col` of the bar does.
+fn App.press_bar(mut a: App, col: u64) {
+    for (from, room, c) in laid_out(a) {
+        if col < from || col >= from + room { continue }
+        match c.does {
+            .Nothing => {},
+            .Book => a.go_to_book(true),
+            .Wrap => a.toggle_wrap(),
+        }
+        return
+    }
+}
+
+fn size_text(n: u64) -> str {
+    if n < 1024 { return "$n B" }
+    let (unit, name) = if n < 1048576 { (1024u64, "KB") } else { (1048576u64, "MB") }
+    "${n / unit}.${n % unit * 10 / unit} $name"
+}
+
+fn language_name(l: highlight.Lang) -> str {
+    match l {
+        .JavaScript => "JavaScript / TS",
+        .Json => "JSON",
+        .Toml => "TOML",
+        .Yaml => "YAML",
+        .Ini => "INI",
+        .Html => "HTML / XML",
+        .Css => "CSS",
+        .C => "C / C++",
+        .Php => "PHP",
+        .Sql => "SQL",
+        .Make => "Makefile",
+        .Plain => "Plain text",
+        _ => {
+            let id = l.id()
+            "${std.text.ascii_upper_str(id[0..1].clone())}${id[1..id.len()]}"
+        },
+    }
+}

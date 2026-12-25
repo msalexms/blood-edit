@@ -81,6 +81,10 @@ pub struct App {
     /// The lines with a bookmark, in order.
     books: Vec<u64>
     levels: Levels
+    /// One quiet row at the foot instead of the status and the keys, with where the file is from.
+    bar: bool
+    origin: str
+    origin_colour: Option<u32>
 }
 
 pub fn App.new(source: str, name: str) -> App {
@@ -123,6 +127,9 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         following: false,
         books: [],
         levels: Levels { seen: "", of: [], worst: NO_LEVEL },
+        bar: false,
+        origin: "",
+        origin_colour: .None,
     }
 }
 
@@ -179,8 +186,16 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
     r.read_only = true
     r.numbered = false
     r.style.tint = base.style.tint
+    r.barred_as(base)
     r.resize(base.cols, base.rows)
     r
+}
+
+/// Has the same bar as `base`, for a list made from it.
+fn App.barred_as(mut a: App, base: App) {
+    a.bar = base.bar
+    a.origin = base.origin.clone()
+    a.origin_colour = base.origin_colour
 }
 
 fn indents_with_tabs(source: str) -> bool {
@@ -194,9 +209,10 @@ pub fn App.resize(mut a: App, cols: u64, rows: u64) {
     a.scroll_to_cursor()
 }
 
-/// Rows of text: everything but the status and message rows.
+/// Rows of text: everything but the status and message rows, or the bar.
 pub fn App.text_rows(a: App) -> u64 {
-    if a.rows > 2 { a.rows - 2 } else { 1 }
+    let foot: u64 = if a.bar { 1 } else { 2 }
+    if a.rows > foot { a.rows - foot } else { 1 }
 }
 
 /// Columns of the line number gutter, 0 when the terminal is too narrow for one.

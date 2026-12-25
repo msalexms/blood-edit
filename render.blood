@@ -78,6 +78,10 @@ pub fn render_rows(a: App) -> Vec<str> {
         rows.push(std.text.from_utf8_lossy(out.view_of()))
         row += 1
     }
+    if a.bar {
+        if a.rows > 1 { rows.push(bar_row(a)) }
+        return rows
+    }
     if a.rows > 2 {
         rows.push(status_row(a, text, b))
     }
