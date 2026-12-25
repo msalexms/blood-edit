@@ -29,6 +29,19 @@ test "the quiet bar takes one row and says the place, the origin and how the fil
     assert bare(render_rows(a)[5]).contains("● modified")
 }
 
+test "the title says the file, and whether it is saved or followed" {
+    let a = barred("one", "/srv/a\x07b.txt", 40)
+    let plain = title_text(a)
+    assert plain.starts_with("a") && plain.ends_with("b.txt") && !plain.contains("\x07") && render(a).contains("\x1b]2;$plain\x07")
+    a.following = true
+    assert title_text(a) == "▶ $plain"
+    a.following = false
+    let _ = press(mut a, "x")
+    assert title_text(a) == "● $plain"
+    a.bar = false
+    assert !render(a).contains("\x1b]2;")
+}
+
 test "with less room the least useful goes, and what is long is cut" {
     let a = barred("a", "a.txt", 40)
     let bar = bare(render_rows(a)[5])

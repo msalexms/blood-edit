@@ -56,6 +56,16 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
     (left, right)
 }
 
+/// The title of the terminal: the file, after `●` with changes to save or `▶` while it is followed.
+fn title_text(a: App) -> str {
+    let at: u64 = 0
+    for i in 0..a.name.len() { if a.name.byte(i) == '/' || a.name.byte(i) == '\\' { at = i + 1 } }
+    let out = std.bytes.Bytes.new()
+    out.push_str(if a.ed.is_dirty() { "● " } else if a.following { "▶ " } else { "" })
+    let _ = push_safe(mut out, a.name[at..a.name.len()], 200)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 fn chip_width(c: Chip) -> u64 { column_of(c.text, 0, c.text.len()) }
 
 /// Where each piece goes: its column, how many it takes and what it is. What doesn't fit on the left

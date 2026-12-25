@@ -264,6 +264,7 @@ pub fn cursor_screen(a: App) -> (u64, u64) {
 pub fn render(a: App) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("\x1b[?2026h\x1b[?25l")
+    if a.bar { out.push_str("\x1b]2;${title_text(a)}\x07") }
     let rows = render_rows(a)
     let i: u64 = 0
     while i < rows.len() {
