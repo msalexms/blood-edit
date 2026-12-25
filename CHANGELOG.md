@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- What is copied or cut also goes to the clipboard of the system, with OSC 52.
+- Ctrl+K deletes the selected lines.
+
 ## 0.13.1
 
 - Ctrl+S writes the file also when nothing changed, for a program that sends it somewhere else on each save.

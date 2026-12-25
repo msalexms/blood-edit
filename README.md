@@ -55,9 +55,10 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | Ctrl+F2 | Put or remove a bookmark on the line; it follows its line while you edit |
 | F2, Shift+F2 | Next and previous bookmark |
 | F9 | Wrap long lines or scroll them sideways. Wrapped, the vertical keys move by rows and Home and End by whole lines |
-| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste with the editor's own clipboard; without a selection, the whole line |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste; without a selection, the whole line. What is copied also goes to the clipboard of the system, in terminals that let programs do it (OSC 52) |
 | Ctrl+A | Select all |
 | Ctrl+D | Duplicate the selected lines |
+| Ctrl+K | Delete the selected lines |
 | Tab, Shift+Tab | Indent, outdent |
 | Ctrl+/ | Comment or uncomment the selected lines, as the language of the file does |
 | Alt+Up, Alt+Down | Move the selected lines |
@@ -75,7 +76,7 @@ When a log or a file with bookmarks doesn't fit on the screen, the last column i
 
 ## Pasting
 
-Text pasted by the terminal itself (bracketed paste) is inserted as it is, without auto-indent. Many terminals keep Ctrl+V for that, so the editor's clipboard may not be reachable with it. Ctrl+Backspace sends the same byte as Ctrl+H, so it opens Replace.
+Text pasted by the terminal itself (bracketed paste) is inserted as it is, without auto-indent. Many terminals keep Ctrl+V for that, and then it pastes the clipboard of the system. Ctrl+Backspace sends the same byte as Ctrl+H, so it opens Replace.
 
 ## Colours
 

@@ -377,3 +377,12 @@ test "a colour behind the line of the cursor" {
     assert rows[0].contains("\x1b[48;2;16;32;48m\x1b[K") && rows[0].contains("\x1b[49m")
     assert !rows[1].contains("[48;")
 }
+
+test "what is copied is told to the terminal, and Ctrl+K deletes lines" {
+    let a = make("ab\ncd\n")
+    let _ = a.handle(Key.Ctrl('c'))
+    assert a.copied == "ab\n" && clipboard_code(a.copied) == "\x1b]52;c;YWIK\x07"
+    assert clipboard_code("") == ""
+    let _ = a.handle(Key.Ctrl('k'))
+    assert a.ed.to_text() == "cd\n"
+}

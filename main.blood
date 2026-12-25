@@ -47,6 +47,10 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
             continue
         }
         let action = app.handle(key)
+        if !app.copied.is_empty() {
+            say(clipboard_code(app.copied))
+            app.copied = ""
+        }
         if view.is_slow(app) {
             app.message = "Searching the file..."
             say(render(app))

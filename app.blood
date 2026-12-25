@@ -50,6 +50,8 @@ pub struct App {
     query: str
     with: str
     clipboard: str
+    /// What was copied and the terminal was not told yet.
+    copied: str
     message: str
     quit_armed: bool
     /// Display column vertical movement returns to.
@@ -98,6 +100,7 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         query: "",
         with: "",
         clipboard: "",
+        copied: "",
         message: "",
         quit_armed: false,
         goal: .None,
@@ -336,6 +339,8 @@ fn App.command(mut a: App, c: u8) -> Action {
         a.ed.select_all()
     } else if c == 'd' {
         a.ed.duplicate_lines()
+    } else if c == 'k' {
+        let _ = a.ed.delete_lines()
     } else if c == 'c' {
         a.copy_selection()
     } else if c == 'x' {
@@ -371,11 +376,22 @@ fn App.command(mut a: App, c: u8) -> Action {
     .Continue
 }
 
+/// Longest text given to the clipboard of the system.
+const MAX_CLIPBOARD: u64 = 1048576
+
+/// What tells the terminal to put `text` in the clipboard of the system (OSC 52). Empty when there
+/// is nothing, or more than terminals take.
+fn clipboard_code(text: str) -> str {
+    if text.is_empty() || text.len() > MAX_CLIPBOARD { return "" }
+    "\x1b]52;c;${std.enc.base64_str(std.bytes.of_str(text).view_of(), .Standard)}\x07"
+}
+
 /// The selection, or the whole current line when there is none.
 fn App.copy_selection(mut a: App) {
     let (from, to) = a.ed.selection()
     if from != to {
         a.clipboard = a.ed.selected_text()
+        a.copied = a.clipboard.clone()
         a.message = "Copied"
         return
     }
@@ -385,6 +401,7 @@ fn App.copy_selection(mut a: App) {
     let le = line_end(b.view_of(), from)
     let line: str = text[ls..le].clone()
     a.clipboard = "$line\n"
+    a.copied = a.clipboard.clone()
     a.message = "Copied line"
 }
 
