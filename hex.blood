@@ -39,7 +39,7 @@ pub fn HexView.open(path: str) -> Option<HexView> needs { std.sys.Fs } {
     while bytes.len() < std.num.min(total, HEX_MAX) {
         let some = read_piece(path, bytes.len(), std.num.min(std.num.min(total, HEX_MAX) - bytes.len(), 4194304))
         if some.is_empty() { break }
-        bytes.extend(some.view_of())
+        for b in some { bytes.push(b) }
     }
     if bytes.is_empty() && total > 0 { return .None }
     .Some(HexView { name: path.clone(), bytes, total })
