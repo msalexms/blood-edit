@@ -77,3 +77,25 @@ test "a narrow screen never gets more than its columns" {
         for row in h.render_rows() { assert column_of(bare(row), 0, bare(row).len()) <= cols }
     }
 }
+
+test "outside, the title carries the place and the question" {
+    let h = hex_of(counted(300))
+    h.bar = true
+    h.outside = true
+    h.resize(90, 4)
+    assert h.render_rows().len() == 4
+    assert h.outside_text() == "$PART${CUT}HBinary$PART${CUT}NOffset 0x0 (0)  ·  0x00 = 0${CUT}Z300 B$PART"
+    let _ = h.handle(.Ctrl('g'))
+    let _ = h.handle(.Char("7"))
+    assert h.render().contains("${PART}B7\x07")
+}
+
+test "the colours of the program around it" {
+    let h = hex_of(counted(40))
+    h.mark = .Some(0x102030u32)
+    h.tint = .Some(0x010203u32)
+    h.accent = .Some(0xff0000u32)
+    let rows = h.render_rows()
+    assert rows[0].contains("\x1b[0;2m\x1b[48;2;16;32;48m00") && rows[0].contains("38;2;255;0;0m01") && !rows[0].contains("[0;7m")
+    assert rows[1].contains("\x1b[48;2;1;2;3m\x1b[K") && !rows[0].contains("\x1b[K") && bare(rows[1]).starts_with("00000010  10 11")
+}

@@ -82,3 +82,51 @@ test "a question takes the place of the bar" {
     let (row, _) = cursor_screen(a)
     assert row == 6
 }
+
+test "outside, the grid is all text and the title carries the bar and the question" {
+    let a = barred("One one\ntwo", "a.rs", 40)
+    a.outside = true
+    a.resize(40, 6)
+    assert a.text_rows() == 6 && render_rows(a).len() == 6 && bare(render_rows(a)[5]) == ""
+    assert outside_text(a) == "$PART${CUT}PLn 1, Col 1${CUT}O● This PC$PART${CUT}Z11 B${CUT}ISpaces: 4${CUT}WWrap: off${CUT}GRust${CUT}EUTF-8${CUT}CLF$PART"
+    assert render(a).contains(outside_text(a)) && render(a).contains("\x1b[?25h")
+    let _ = a.handle(.Ctrl('f'))
+    for c in ["o", "n", "e"] { let _ = a.handle(.Char(c.clone())) }
+    assert outside_text(a).ends_with("${PART}Fone${CUT}2 matches$CUT") && !render(a).contains("\x1b[?25h")
+    let _ = a.handle(.Ctrl('e'))
+    assert outside_text(a).ends_with("${PART}Fone${CUT}1 match$CUT=")
+    let _ = a.handle(.Enter)
+    assert a.ed.selection() == (4, 7)
+    let _ = a.handle(.Ctrl('h'))
+    let _ = a.handle(.Enter)
+    assert outside_text(a).ends_with("${PART}W${CUT}one$CUT=")
+    let _ = a.handle(.Ctrl('f'))
+    assert outside_text(a).ends_with("${PART}Fone${CUT}1 match$CUT=")
+    let _ = a.handle(.Escape)
+    assert outside_text(a).ends_with(PART)
+}
+
+test "a line between the numbers and the text, also under the last one" {
+    let a = barred("one", "a.rs", 40)
+    a.style.rule = .Some(0x102030u32)
+    let rows = render_rows(a)
+    assert bare(rows[0]).starts_with("  1▕one") && bare(rows[1]) == "   ▕" && rows[1].contains("38;2;16;32;48m▕")
+    a.style.rule = .None
+    assert bare(render_rows(a)[1]) == ""
+}
+
+test "every match is replaced at once, as one step" {
+    let a = barred("One one\ntwo ONE", "a.rs", 60)
+    let _ = a.handle(.Ctrl('h'))
+    let _ = a.handle(.Paste("one"))
+    let _ = a.handle(.Enter)
+    let _ = a.handle(.Paste("x1"))
+    let _ = a.handle(.Ctrl('a'))
+    assert a.ed.text() == "x1 x1\ntwo x1" && a.message == "Replaced 3" && a.mode is .ReplaceWith
+    let _ = a.handle(.Escape)
+    let _ = a.handle(.Ctrl('z'))
+    assert a.ed.text() == "One one\ntwo ONE"
+    let _ = a.handle(.Ctrl('f'))
+    let _ = a.handle(.Ctrl('l'))
+    assert a.mode is .Filter && a.input == ""
+}

@@ -81,9 +81,13 @@ fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_
 }
 
 /// Shows the bytes of the file until Escape or, with true, until the program is left.
-fn show_bytes(mut screen: console.Console, path: str, bar: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, outside: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let .Some(h) = HexView.open(path) else { return false }
     h.bar = bar
+    h.outside = outside
+    h.tint = style.tint
+    h.mark = style.mark
+    h.accent = style.accent
     let decoder = Decoder.new()
     let chunk = std.bytes.Bytes.new()
     let seen: (u64, u64) = (0, 0)
@@ -185,7 +189,7 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
             }
             if app.want is .Bytes {
                 app.want = .Nothing
-                if show_bytes(mut screen, view.path, app.bar) { return true }
+                if show_bytes(mut screen, view.path, app.style, app.bar, app.outside) { return true }
             }
             redraw = true
         }
@@ -283,7 +287,7 @@ pub fn main() -> u8 {
 fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
-        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar] [--origin=TEXT] [--origin-color=RRGGBB] [--lists=FOLDER] [--read-only] [--blank] <path>")
+        complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar | --outside] [--rule-color=RRGGBB] [--mark-color=RRGGBB] [--accent=RRGGBB] [--origin=TEXT] [--origin-color=RRGGBB] [--lists=FOLDER] [--read-only] [--blank] <path>")
         return 1
     }
     let path = options.path.clone()
@@ -293,7 +297,7 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     if is_binary(path) {
         let screen = console.Console.enter()
         say(ENTER_SCREEN)
-        while !show_bytes(mut screen, path, options.bar) && !options.bar {}
+        while !show_bytes(mut screen, path, options.style, options.bar, options.outside) && !options.bar {}
         say(LEAVE_SCREEN)
         screen.leave()
         return 0
@@ -309,6 +313,7 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     } }
     let app = App.styled(doc.text, doc.path, options.style)
     app.bar = options.bar
+    app.outside = options.outside
     app.origin = options.origin.clone()
     app.origin_colour = options.origin_colour
     doc.trim = options.trim

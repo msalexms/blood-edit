@@ -22,6 +22,14 @@ pub struct HexView {
     copied: str = ""
     /// One quiet row at the foot, as the one of [[edit.App]].
     bar: bool = false
+    /// That row is drawn by the program around it, as with [[outside_text]].
+    outside: bool = false
+    /// Red, green and blue behind every other row.
+    tint: Option<u32> = .None
+    /// Behind what is selected, that keeps its colours; reversed without it.
+    mark: Option<u32> = .None
+    /// Of the bytes that are not letters.
+    accent: Option<u32> = .None
 }
 
 @derive(Copy, std.Eq)
@@ -51,7 +59,7 @@ pub fn HexView.resize(mut h: HexView, cols: u64, rows: u64) {
     h.reveal()
 }
 
-fn HexView.text_rows(h: HexView) -> u64 { if h.rows > 1 { h.rows - 1 } else { 1 } }
+fn HexView.text_rows(h: HexView) -> u64 { if h.outside { h.rows } else if h.rows > 1 { h.rows - 1 } else { 1 } }
 
 fn HexView.reveal(mut h: HexView) {
     let row = h.cursor / ROW_BYTES
@@ -195,13 +203,16 @@ pub fn HexView.handle(mut h: HexView, key: Key) -> HexAction {
 }
 
 /// Zeros fade, letters are plain, and the rest has a colour, so that the structure shows.
-fn byte_colour(b: u8) -> str { if b == 0 { "2" } else if b >= 32 && b < 127 { "0" } else if b == 255 { "33" } else { "36" } }
+fn HexView.colour_of(h: HexView, b: u8) -> str {
+    if b == 0 { "2" } else if b >= 32 && b < 127 { "22" } else if b == 255 { "33" } else if h.accent is .Some(c) { "38;2;${c >> 16};${(c >> 8) & 255};${c & 255}" } else { "36" }
+}
 
-/// `text` in the colour of byte `b`, reversed when it is selected. `ink` is the last code written.
-fn push_byte_text(mut out: std.bytes.Bytes, mut ink: str, text: str, b: u8, lit: bool) {
-    let code: str = if lit { "0;7" } else { byte_colour(b) }
+/// `text` in the colour of byte `b`, marked when it is selected. `ink` is the last code written and
+/// `behind` the one of the row.
+fn HexView.push_byte_text(h: HexView, mut out: std.bytes.Bytes, mut ink: str, behind: str, text: str, b: u8, lit: bool) {
+    let code: str = if !lit { "${h.colour_of(b)}m$behind" } else if h.mark is .Some(_) { "${h.colour_of(b)}m${tint_of(h.mark)}" } else { "7m" }
     if code != ink {
-        out.push_str("\x1b[0;${code}m")
+        out.push_str("\x1b[0;$code")
         ink = code
     }
     out.push_str(text)
@@ -217,6 +228,9 @@ pub fn HexView.render_rows(h: HexView) -> Vec<str> {
         if start < h.bytes.len() || start == 0 {
             let end = std.num.min(start + ROW_BYTES, h.bytes.len())
             if h.wide() < h.cols { out.push_str("$DIM${hex_text(start, h.wide())}$RESET") }
+            let behind: str = if (h.top + row) % 2 == 1 { tint_of(h.tint) } else { "" }
+            out.push_str(behind)
+            if !behind.is_empty() { out.push_str("\x1b[K") }
             let col = h.wide()
             let ink: str = ""
             for i in start..end {
@@ -225,16 +239,18 @@ pub fn HexView.render_rows(h: HexView) -> Vec<str> {
                 let lit = i >= from && i <= to
                 // The space between two selected bytes is selected too.
                 let joined = lit && i > start && i > from
-                if joined { push_byte_text(mut out, mut ink, if at - col == 2 { "  " } else { " " }, 0, true) } else {
+                if joined { h.push_byte_text(mut out, mut ink, behind, if at - col == 2 { "  " } else { " " }, 0, true) } else {
                     out.push_str(RESET)
-                    ink = "0"
+                    out.push_str(behind)
+                    ink = ""
                     push_spaces(mut out, at - col)
                 }
-                push_byte_text(mut out, mut ink, hex_text(h.bytes[i].to_u64(), 2), h.bytes[i], lit)
+                h.push_byte_text(mut out, mut ink, behind, hex_text(h.bytes[i].to_u64(), 2), h.bytes[i], lit)
                 col = at + 2
             }
             out.push_str(RESET)
-            ink = "0"
+            out.push_str(behind)
+            ink = ""
             for i in start..end {
                 let at = h.letter_at(i - start)
                 if at + 1 > h.cols { break }
@@ -242,15 +258,39 @@ pub fn HexView.render_rows(h: HexView) -> Vec<str> {
                 let b = h.bytes[i]
                 let letter = std.bytes.Bytes.new()
                 if b >= 32 && b < 127 { letter.push_byte(b) } else { letter.push_str("·") }
-                push_byte_text(mut out, mut ink, std.text.from_utf8_lossy(letter.view_of()), b, i >= from && i <= to)
+                h.push_byte_text(mut out, mut ink, behind, std.text.from_utf8_lossy(letter.view_of()), b, i >= from && i <= to)
                 col = at + 1
             }
             out.push_str(RESET)
         }
         rows.push(std.text.from_utf8_lossy(out.view_of()))
     }
-    if h.rows > 1 { rows.push(h.foot()) }
+    if h.rows > 1 && !h.outside { rows.push(h.foot()) }
     rows
+}
+
+/// Where it is and what is there.
+fn HexView.note(h: HexView) -> str {
+    let (from, to) = h.selection()
+    if !h.message.is_empty() { h.message.clone() } else if h.bytes.is_empty() { "Empty file" } else {
+        let v = h.bytes[h.cursor]
+        let some: str = if to > from { "  ·  ${to - from + 1} bytes selected" } else { "" }
+        let cut: str = if h.bytes.len() < h.total { "  ·  first ${HEX_MAX / 1048576} MB shown" } else { "" }
+        "Offset 0x${hex_text(h.cursor, 1)} (${h.cursor})  ·  0x${hex_text(v.to_u64(), 2)} = $v$some$cut"
+    }
+}
+
+/// What goes after the title when the bar is outside.
+fn HexView.outside_text(h: HexView) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("$PART${CUT}HBinary$PART${CUT}N")
+    let _ = push_safe(mut out, h.note(), 200)
+    out.push_str("${CUT}Z${size_text(h.total)}$PART")
+    if h.asked is .Some(typed) {
+        out.push_str("B")
+        let _ = push_safe(mut out, typed, 100)
+    }
+    std.text.from_utf8_lossy(out.view_of())
 }
 
 fn HexView.foot(h: HexView) -> str {
@@ -260,13 +300,7 @@ fn HexView.foot(h: HexView) -> str {
         let _ = push_safe(mut out, "Go to offset (0x1F40 or 8000): $typed", room)
         return std.text.from_utf8_lossy(out.view_of())
     }
-    let (from, to) = h.selection()
-    let note: str = if !h.message.is_empty() { h.message.clone() } else if h.bytes.is_empty() { "Empty file" } else {
-        let v = h.bytes[h.cursor]
-        let some: str = if to > from { "  ·  ${to - from + 1} bytes selected" } else { "" }
-        let cut: str = if h.bytes.len() < h.total { "  ·  first ${HEX_MAX / 1048576} MB shown" } else { "" }
-        "Offset 0x${hex_text(h.cursor, 1)} (${h.cursor})  ·  0x${hex_text(v.to_u64(), 2)} = $v$some$cut"
-    }
+    let note = h.note()
     out.push_str(if h.bar { "\x1b[33m " } else { "$REVERSE " })
     let used: u64 = 1 + push_safe(mut out, if h.bar { "BINARY" } else { "BINARY  ${tail_of(h.name, 40)}" }, room.saturating_sub(1))
     out.push_str(if h.bar { "\x1b[0;2m" } else { "" })
@@ -290,6 +324,7 @@ pub fn HexView.render(h: HexView) -> str {
         let at: u64 = 0
         for i in 0..h.name.len() { if h.name.byte(i) == '/' || h.name.byte(i) == '\\' { at = i + 1 } }
         let _ = push_safe(mut out, h.name[at..h.name.len()], 200)
+        if h.outside { out.push_str(h.outside_text()) }
         out.push_str("\x07")
     }
     let n: u64 = 0

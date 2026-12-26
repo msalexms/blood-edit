@@ -378,6 +378,13 @@ test "a colour behind the line of the cursor" {
     assert !rows[1].contains("[48;")
 }
 
+test "what is selected keeps its colours over a mark" {
+    let a = App.styled("let x\n", "a.rs", Style { spaces: 4, auto_indent: true, wrap: false, numbers: false, mark: .Some(0x102030u32) })
+    let _ = a.handle(.Move(.Right, false, true))
+    let row: str = render_rows(a)[0]
+    assert row.contains("\x1b[48;2;16;32;48ml\x1b[49m") && !row.contains("\x1b[7m")
+}
+
 test "what is copied is told to the terminal, and Ctrl+K deletes lines" {
     let a = make("ab\ncd\n")
     let _ = a.handle(Key.Ctrl('c'))

@@ -13,6 +13,12 @@ pub struct Style {
     map: bool = true
     /// Red, green and blue behind the line of the cursor.
     tint: Option<u32> = .None
+    /// Red, green and blue of a line between the numbers and the text.
+    rule: Option<u32> = .None
+    /// Red, green and blue behind what is selected, that keeps its colours; reversed without it.
+    mark: Option<u32> = .None
+    /// Red, green and blue of the bytes that are not letters.
+    accent: Option<u32> = .None
 }
 
 pub fn Style.default() -> Style {
@@ -40,6 +46,8 @@ pub struct Options {
     /// A quiet bar at the foot, for an editor inside of another program; and where the file is from,
     /// with its colour.
     bar: bool = false
+    /// The bar and the questions are drawn by the program around it, that hears of them in the title.
+    outside: bool = false
     origin: str = ""
     origin_colour: Option<u32> = .None
     /// The folder where a list of lines goes when it is asked for apart; empty when it can't.
@@ -79,6 +87,18 @@ pub fn parse_options(args: [str]) -> Option<Options> {
             o.blank = true
         } else if arg == "--bar" {
             o.bar = true
+        } else if arg == "--outside" {
+            o.bar = true
+            o.outside = true
+        } else if arg.starts_with("--rule-color=") {
+            let .Some(c) = colour(arg, 13) else { return .None }
+            o.style.rule = .Some(c)
+        } else if arg.starts_with("--mark-color=") {
+            let .Some(c) = colour(arg, 13) else { return .None }
+            o.style.mark = .Some(c)
+        } else if arg.starts_with("--accent=") {
+            let .Some(c) = colour(arg, 9) else { return .None }
+            o.style.accent = .Some(c)
         } else if arg.starts_with("--origin=") {
             o.origin = arg[9..arg.len()].clone()
         } else if arg.starts_with("--origin-color=") {

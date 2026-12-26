@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.1
+
+For Blood 0.0.23. It does the same as 0.20.0, which is the one for Blood 0.0.19.
+
+## 0.20.0
+
+- `--outside`: every row is text, and the bar and the questions go with the title of the terminal, for the program around the editor to draw them. While looking for a text there, Ctrl+E tells capitals from small letters, Ctrl+H goes to replace and back, and Ctrl+A replaces every match at once.
+- `--rule-color=RRGGBB`: a line between the numbers and the text.
+- `--mark-color=RRGGBB`: what is selected keeps its colours over that one instead of being reversed.
+- `--accent=RRGGBB`: the colour of the bytes that are not letters in the view of the bytes.
+
 ## 0.19.3
 
 For Blood 0.0.23. It does the same as 0.19.2, which is the one for Blood 0.0.19.
