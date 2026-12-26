@@ -3,52 +3,52 @@ Lock {
     LockedDep {
       name: "console"
       url: "https://github.com/msalexms/blood-console"
-      version: "0.1.1"
-      ref: "refs/tags/v0.1.1"
-      commit: "1374578872da2204faf81beccb5eec6afed21341"
-      hash: "blake3:5a7f3599edbc956f1845c512f5e78975f42d5c853e460a62b9245388087050ca"
+      version: "0.1.2"
+      ref: "refs/tags/v0.1.2"
+      commit: "828a3eaa4575e0d16ade07b02cc9c9ea9d099cc4"
+      hash: "blake3:1498ebccb17d2cb0bda0ed32f687935ec0ed16c63377c18c100a4e4209b8ecdb"
       caps: [.Stdio, .Tty]
       allow_ffi: true
     }
     LockedDep {
       name: "editor"
       url: "https://github.com/msalexms/blood-editor"
-      version: "0.1.1"
-      ref: "refs/tags/v0.1.1"
-      commit: "2a62ffec8d72d9e35e3312140712b98039b858c3"
-      hash: "blake3:276e59589435de6c73ed740a9493b55c9485ff3a9977c58e7980a29f9c078263"
+      version: "0.1.2"
+      ref: "refs/tags/v0.1.2"
+      commit: "3a9fc9695c85053ae70507bb85f2dbe08168b5b6"
+      hash: "blake3:304c7d0544cdd01ec9713d0375440d187a2fdd153efdd20e5d2a6f5d1bb5540f"
     }
     LockedDep {
       name: "filesearch"
       url: "https://github.com/msalexms/blood-filesearch"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "708bcf848bff68fa2b3ac3cee353e54574ff5dff"
-      hash: "blake3:97828aecb71389d164c317ad1643b4f8a51aa24a0b14d01a2ecde1b6536a8d59"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "2d2417df4d6ecd9bc31b94e1f0c64ca76bf377be"
+      hash: "blake3:63fde133c89ee341069d385cef7d6534cab2d8d5ab24e4ae9198771886c635f7"
     }
     LockedDep {
       name: "highlight"
       url: "https://github.com/msalexms/blood-highlight"
-      version: "0.1.1"
-      ref: "refs/tags/v0.1.1"
-      commit: "92ccf5a70035916613aa00f21acc9974698d3a6e"
-      hash: "blake3:3960ee2f7634c6b6035d3a1cdc724ceffd7ec02adf56b60535a5c8f136210ac0"
+      version: "0.1.2"
+      ref: "refs/tags/v0.1.2"
+      commit: "da8bead7ee93bab68bd5f29877ca406a4a0132f2"
+      hash: "blake3:83ef4023e5c3b0026350786a8bd6a769f543154ea611da68e70fb0cbc3d32571"
     }
     LockedDep {
       name: "logtime"
       url: "https://github.com/msalexms/blood-logtime"
-      version: "0.1.1"
-      ref: "refs/tags/v0.1.1"
-      commit: "562b3f27cfd1ca6104b3f824645bbff614059e9f"
-      hash: "blake3:773f529455396af88fefe7ca26435becad928b908997fac38e2b2b00386fbba1"
+      version: "0.1.2"
+      ref: "refs/tags/v0.1.2"
+      commit: "d1161cace8f0983a09ac1205542d412d4faa733c"
+      hash: "blake3:35d5a1f397d0ab4935cc51bb799e2b1fe98b058d1a0434955b6b0714f40c5a92"
     }
     LockedDep {
       name: "textcodec"
       url: "https://github.com/msalexms/blood-textcodec"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "36ba8281f9477bc6ed015206be361cfcfe29bfa2"
-      hash: "blake3:4269afda8bbe4f8f9ff285ccbace6cf6aa6702bbb242aa1c9329ebda012c4775"
+      version: "0.1.1"
+      ref: "refs/tags/v0.1.1"
+      commit: "657700a9de5d3c82d6c3f33e10898698f3024c22"
+      hash: "blake3:13ace7d309aa6214a1a94809cbb6ddbf5678365c25c8a273577334750766aad3"
     }
   ]
 }

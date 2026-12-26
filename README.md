@@ -2,7 +2,7 @@
 
 # blood-edit
 
-[![CI](https://github.com/msalexms/blood-edit/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-edit/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-edit?color=d3202f)](https://github.com/msalexms/blood-edit/releases) ![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d3202f) ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+[![CI](https://github.com/msalexms/blood-edit/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-edit/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-edit?color=d3202f)](https://github.com/msalexms/blood-edit/releases) ![Blood 0.0.23](https://img.shields.io/badge/Blood-0.0.23-d3202f) ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
 
 **A full-screen terminal text editor for Windows and Linux, written in Blood.**
 
@@ -23,7 +23,7 @@ A path with nothing there opens an empty document that is created on the first s
 
 ## Build
 
-Requires Blood 0.0.19, and on Windows, Windows 10 or later. Blood is pre-alpha, so expect this program to change with it.
+Requires Blood 0.0.23, and on Windows, Windows 10 or later. With Blood 0.0.19, use [`v0.19.0`](https://github.com/msalexms/blood-edit/tree/v0.19.0). Blood is pre-alpha, so expect this program to change with it.
 
 ```sh
 blood pkg lock

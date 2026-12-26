@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.1
+
+For Blood 0.0.23. It does the same as 0.19.0, which is the one for Blood 0.0.19.
+
 ## 0.19.0
 
 - With `--mirror=FILE`, the program around the editor can change the text: it leaves the change in `FILE.put`. It can be undone as any other.
