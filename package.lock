@@ -21,10 +21,10 @@ Lock {
     LockedDep {
       name: "filesearch"
       url: "https://github.com/msalexms/blood-filesearch"
-      version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "708bcf848bff68fa2b3ac3cee353e54574ff5dff"
-      hash: "blake3:97828aecb71389d164c317ad1643b4f8a51aa24a0b14d01a2ecde1b6536a8d59"
+      version: "0.1.2"
+      ref: "refs/tags/v0.1.2"
+      commit: "6b7d5789ea7749680a98f0860016a0193eec1d79"
+      hash: "blake3:08ba466f3460863e6a9527183ed7a89b3859a6b118218e2bf55d8d24786e3077"
     }
     LockedDep {
       name: "highlight"

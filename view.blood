@@ -78,8 +78,9 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
         .Filter(query) => v.filter(mut app, query),
         .Back => v.back(mut app),
         .Jump(at) => {
+            let on_hand = app.hits_in_text
             v.back(mut app)
-            if v.big is .Some(_) {
+            if v.big is .Some(_) && !on_hand {
                 v.load(mut app, at, app.text_rows() / 2)
             } else {
                 app.ed.set_cursor(at)
@@ -109,7 +110,7 @@ fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
         app.message = "What changes in the other editor already shows here"
     } else if app.following {
         app.following = false
-        app.read_only = v.big is .Some(b) && !v.is_exact(app, b)
+        app.read_only = app.locked || (v.big is .Some(b) && !v.is_exact(app, b))
         app.place = ""
         app.message = "No longer following the file"
     } else if app.ed.is_dirty() {
@@ -428,7 +429,7 @@ fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } 
     let cursor = offset_of_line(std.bytes.of_str(app.ed.text()).view_of(), line) + before.len()
     app.show(text, cursor, row)
     let part = Big { total, start: from + first, end: from + last, lines, raw: std.slice.to_vec(bytes[first..last]) }
-    app.read_only = app.following || app.mirrored || !v.is_exact(app, part)
+    app.read_only = app.locked || app.following || app.mirrored || !v.is_exact(app, part)
     v.big = .Some(part)
 }
 

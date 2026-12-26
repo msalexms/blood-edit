@@ -154,28 +154,30 @@ pub fn line_end(b: [u8], at: u64) -> u64 {
 
 /// The start of 0-based `line`, clamped to the last one.
 pub fn offset_of_line(b: [u8], line: u64) -> u64 {
+    let left = line
     let start: u64 = 0
-    let n: u64 = 0
-    let i: u64 = 0
-    while i < b.len && n < line {
-        if b[i] == '\n' {
-            n += 1
-            start = i + 1
+    // Whole pieces first: counting is much faster than looking for each one.
+    while left > 0 && start < b.len {
+        let end = std.num.min(start + PIECE, b.len)
+        let n = std.bytes.count_byte(b[start..end], '\n')
+        if n >= left { break }
+        left -= n
+        start = end
+    }
+    while left > 0 {
+        let end = std.bytes.find_byte(b, start, b.len, '\n')
+        if end >= b.len {
+            // Fewer lines than that.
+            return line_start(b, b.len)
         }
-        i += 1
+        start = end + 1
+        left -= 1
     }
     start
 }
 
+/// Bytes that are looked at together.
+const PIECE: u64 = 4096
+
 /// Line breaks before `at`.
-pub fn line_of(b: [u8], at: u64) -> u64 {
-    let n: u64 = 0
-    let i: u64 = 0
-    while i < at {
-        if b[i] == '\n' {
-            n += 1
-        }
-        i += 1
-    }
-    n
-}
+pub fn line_of(b: [u8], at: u64) -> u64 { std.bytes.count_byte(b[0..at], '\n') }

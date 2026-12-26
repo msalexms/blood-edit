@@ -137,3 +137,23 @@ test "how a file is indented" {
     type_in(mut c, "\t")
     assert c.ed.text() == "\ta\n"
 }
+
+test "the wheel goes by rows when lines are wrapped" {
+    let a = App.new("${"word ".repeat(100)}\n${"word ".repeat(100)}\nend\n", "t.txt")
+    a.resize(60, 10)
+    a.style.wrap = true
+    let rows = a.text_rows()
+    a.mouse(.WheelDown, 5, 3)
+    assert a.top == 0 && a.top_part == 3
+    let first = a.ed.cursor()
+    a.scroll_to_cursor()
+    assert a.top_part == 3 && first > 0
+    for _ in 0..50u64 { a.mouse(.WheelDown, 5, 3) }
+    // The last rows fill the screen.
+    let text = a.ed.text()
+    let bytes = std.bytes.of_str(text)
+    assert a.wrapped_at(text, bytes.view_of(), rows - 1, 0) == text.len()
+    assert a.wrapped_at(text, bytes.view_of(), rows - 2, 0) < text.len()
+    for _ in 0..50u64 { a.mouse(.WheelUp, 5, 3) }
+    assert a.top == 0 && a.top_part == 0
+}
