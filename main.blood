@@ -70,10 +70,13 @@ fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_
     } }
     fresh.trim = doc.trim
     fresh.final_newline = doc.final_newline
+    // Asked for, and not because of the bytes that the other encoding had wrong.
+    let keep_out = app.locked && !doc.lossy
     doc = move fresh
     app.renew(doc.text)
     app.encoding = to
-    app.read_only = doc.lossy
+    app.locked = keep_out || doc.lossy
+    app.read_only = app.locked
     app.message = if doc.lossy { doc.remark() } else { "Opened as ${to.title()}" }
 }
 
@@ -312,7 +315,8 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
     app.mirrored = !options.view.is_empty()
-    app.read_only = app.mirrored || options.read_only || doc.lossy
+    app.locked = options.read_only || doc.lossy
+    app.read_only = app.mirrored || app.locked
     app.encoding = doc.encoding
     app.message = doc.remark()
     app.keeps = !options.lists.is_empty()

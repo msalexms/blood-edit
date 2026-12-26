@@ -163,6 +163,55 @@ fn App.wrapped_at(a: App, text: str, b: [u8], row: u64, col: u64) -> u64 {
     }
 }
 
+/// Moves the view a turn of the wheel by rows, and the cursor with it when it would be left out.
+fn App.wheel_wrapped(mut a: App, text: str, b: [u8], up: bool) {
+    let height = a.text_rows()
+    let from = offset_of_line(b, a.top)
+    let parts = parts_of(text, from, line_end(b, from), a.text_width())
+    a.top_part = std.num.min(a.top_part, parts.len() - 1)
+    let left = WHEEL
+    if up {
+        while left > 0 && (a.top_part > 0 || a.top > 0) {
+            if a.top_part == 0 {
+                from = line_start(b, from - 1)
+                a.top -= 1
+                a.top_part = parts_of(text, from, line_end(b, from), a.text_width()).len()
+            }
+            let step = std.num.min(left, a.top_part)
+            a.top_part -= step
+            left -= step
+        }
+    } else {
+        // How many rows there are from the first one, as far as it matters.
+        let sizes: Vec<u64> = [parts.len()]
+        let rows = parts.len() - a.top_part
+        let at = from
+        while rows < height + WHEEL && line_end(b, at) < b.len {
+            at = line_end(b, at) + 1
+            let n = parts_of(text, at, line_end(b, at), a.text_width()).len()
+            sizes.push(n)
+            rows += n
+        }
+        a.top_part += std.num.min(WHEEL, rows.saturating_sub(height))
+        for n in sizes {
+            if a.top_part < n { break }
+            a.top_part -= n
+            a.top += 1
+        }
+    }
+    // The cursor stays on the screen.
+    let (start, own, part) = a.parts_here(text, b, a.ed.cursor())
+    let goal = a.goal ?? (column_of(text, start, a.ed.cursor()) - column_of(text, start, own[part]))
+    let line = line_of(b, start)
+    let end = a.wrapped_at(text, b, height - 1, 0)
+    let (last_start, _, last_part) = a.parts_here(text, b, end)
+    let to = if line < a.top || (line == a.top && part < a.top_part) { a.wrapped_at(text, b, 0, goal) }
+        else if start > last_start || (start == last_start && part > last_part) { a.wrapped_at(text, b, height - 1, goal) }
+        else { return }
+    a.ed.set_cursor(to)
+    a.goal = .Some(goal)
+}
+
 /// Row and column of the cursor on the screen, from 0 and without the line numbers.
 fn App.wrapped_cursor(a: App, text: str, b: [u8]) -> (u64, u64) {
     let cursor = a.ed.cursor()

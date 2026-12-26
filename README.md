@@ -23,7 +23,7 @@ A path with nothing there opens an empty document that is created on the first s
 
 ## Build
 
-Requires Blood 0.0.23, and on Windows, Windows 10 or later. With Blood 0.0.19, use [`v0.19.0`](https://github.com/msalexms/blood-edit/tree/v0.19.0). Blood is pre-alpha, so expect this program to change with it.
+Requires Blood 0.0.23, and on Windows, Windows 10 or later. With Blood 0.0.19, use [`v0.19.2`](https://github.com/msalexms/blood-edit/tree/v0.19.2). Blood is pre-alpha, so expect this program to change with it.
 
 ```sh
 blood pkg lock

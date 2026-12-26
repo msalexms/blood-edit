@@ -335,6 +335,10 @@ fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
     let b = bytes.view_of()
     let count = a.ed.line_count()
     let height = a.text_rows()
+    if (act == .WheelUp || act == .WheelDown) && a.wraps() {
+        a.wheel_wrapped(text, b, act == .WheelUp)
+        return
+    }
     if act == .WheelUp || act == .WheelDown {
         if act == .WheelUp {
             a.top = if a.top > WHEEL { a.top - WHEEL } else { 0 }
@@ -344,7 +348,7 @@ fn App.mouse(mut a: App, act: MouseAct, col: u64, row: u64) {
         a.top_part = 0
         // The cursor stays on the screen.
         let line = a.cursor_line()
-        let last = if a.wraps() { line_of(b, a.wrapped_at(text, b, height - 1, 0)) } else { a.top + height - 1 }
+        let last = a.top + height - 1
         let to = std.num.min(std.num.max(line, a.top), last)
         if to != line {
             let from = line_start(b, a.ed.cursor())

@@ -236,3 +236,61 @@ test "a file that another program writes is read again" {
         assert !v.reread(mut a, mut doc) && a.ed.text().contains("x") && doc.changed_outside()?
     }
 }
+
+test "what is read-only stays so after following it" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.with_prefix("edit-locked")?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/bad.txt"
+        std.sys.Fs.write(path, [97u8, 0x81u8, 10u8, 98u8])?
+        let d = Document.open_as(path, .Some(textcodec.Encoding.Utf8 { bom: false }))?
+        assert d.lossy
+        let a = App.new(d.text, path)
+        a.resize(60, 8)
+        a.locked = true
+        a.read_only = true
+        let v = View.new(path, .None)
+        feed(mut v, mut a, "\x14")
+        feed(mut v, mut a, "\x14")
+        feed(mut v, mut a, "x")
+        assert a.read_only && !a.ed.is_dirty()
+        // In another encoding the bytes are right, unless it was asked for.
+        let over = false
+        recode(mut a, mut d, mut over, "windows-1252", false)
+        assert a.read_only == d.lossy
+    }
+}
+
+test "a big file opened only to read stays so" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.with_prefix("edit-big-locked")?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/big.log"
+        write_log(path)?
+        let a = App.new("", path)
+        a.resize(100, 20)
+        a.locked = true
+        let v = View.new(path, big_size(path))
+        v.start(mut a)
+        assert a.read_only
+    }
+}
+
+test "the row chosen in the table of a big file is the one that opens" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.with_prefix("edit-table")?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/big.csv"
+        let out = std.bytes.Bytes.new()
+        for i in 0..900000u64 { out.push_str("row$i,a,b\r\n") }
+        std.sys.Fs.write(path, out.into_vec())?
+        let a = App.new("", path)
+        a.resize(100, 20)
+        let v = View.new(path, big_size(path))
+        v.start(mut a)
+        v.table(mut a)
+        let row = here(a)
+        feed(mut v, mut a, "\r")
+        assert !here(a).is_empty() && row.contains(here(a).split(",")[0])
+    }
+}

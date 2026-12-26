@@ -80,7 +80,7 @@ fn new_line(mut out: std.bytes.Bytes, depth: u64) {
 
 /// What separates the cells of a file with this name; `None` when it is not one of rows.
 pub fn separator_of(name: str) -> Option<u8> {
-    let low = fold_ascii(name)
+    let low = fold(name)
     if low.ends_with(".csv") { .Some(',') } else if low.ends_with(".tsv") { .Some('\t') } else { .None }
 }
 
@@ -189,6 +189,7 @@ pub fn App.table(base: App, separator: u8) -> Option<App> {
         here += 1
     }
     t.hits = move at
+    t.hits_in_text = true
     t.read_only = true
     t.numbered = false
     t.style.tint = base.style.tint

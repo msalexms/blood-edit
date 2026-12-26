@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.3
+
+For Blood 0.0.23. It does the same as 0.19.2, which is the one for Blood 0.0.19.
+
+## 0.19.2
+
+- Fixed: with `--read-only`, and in a file with bytes that its encoding doesn't have, following the file and stopping (Ctrl+T twice) let it be changed, and saving could spoil those bytes. A big file could be changed from the start.
+- Fixed: choosing a row in the table of a file of more than 10 MB went to another one.
+- The wheel goes by rows when long lines are wrapped, so that a line longer than the screen can be read.
+- Searching finds `Ñ` with `ñ`, and the other letters with an accent of Latin-1.
+- Quicker on files of several megabytes.
+
 ## 0.19.1
 
 For Blood 0.0.23. It does the same as 0.19.0, which is the one for Blood 0.0.19.

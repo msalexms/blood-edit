@@ -404,3 +404,11 @@ test "asking for an encoding" {
     let _ = press(mut a, "latin1\r")
     assert a.want is .Recode(other, saves) && other == "latin1" && saves
 }
+
+test "searching doesn't tell capital letters, with an accent either" {
+    assert fold("AÑO ÉÀ×ß Ж z") == "año éà×ß Ж z"
+    let a = App.new("uno\nel AÑO\n", "t.txt")
+    a.input = "año"
+    a.find_from_cursor(true)
+    assert a.ed.selection() == (7u64, 11u64)
+}

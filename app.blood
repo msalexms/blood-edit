@@ -74,6 +74,10 @@ pub struct App {
     syntax: Syntax
     want: Want
     read_only: bool
+    /// It has to stay read-only whatever else happens: that was asked, or saving would lose bytes.
+    locked: bool
+    /// `hits` are places in the text on hand, and not in the file.
+    hits_in_text: bool
     /// It shows the text of another editor: always read-only.
     mirrored: bool
     /// The text is only a part of the file.
@@ -133,6 +137,8 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         syntax: Syntax.new(name, source),
         want: .Nothing,
         read_only: false,
+        locked: false,
+        hits_in_text: false,
         mirrored: false,
         big: false,
         place: "",
@@ -673,16 +679,16 @@ fn App.goto_time(mut a: App) {
     }
 }
 
-/// Selects the next or previous match of the prompt text, ignoring ASCII case.
+/// Selects the next or previous match of the prompt text, ignoring case.
 pub fn App.find_from_cursor(mut a: App, forward: bool) {
     a.query = a.input.clone()
     if a.query.is_empty() {
         return
     }
     // Both sides are folded here: the library's own case-insensitive search copies the whole
-    // text at every position. Folding ASCII keeps byte offsets.
-    let text = fold_ascii(a.ed.text())
-    let query = fold_ascii(a.query)
+    // text at every position. Folding only these letters keeps byte offsets.
+    let text = fold(a.ed.text())
+    let query = fold(a.query)
     let (from, to) = a.ed.selection()
     let at = if forward { to } else { from }
     if editor.find_in(text, query, at, true, forward, !a.big) is .Some(m) {
@@ -696,11 +702,16 @@ pub fn App.find_from_cursor(mut a: App, forward: bool) {
     }
 }
 
-fn fold_ascii(s: str) -> str {
+/// `s` in lower case, with every byte in its place: only the letters of ASCII and those with an
+/// accent of Latin-1 change, as `Ñ`.
+fn fold(s: str) -> str {
     let bytes = std.bytes.of_str(s)
     let out = std.bytes.Bytes.with_capacity(s.len())
+    let before: u8 = 0
     for c in bytes {
-        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+        let upper = (c >= 'A' && c <= 'Z') || (before == 0xC3 && c >= 0x80 && c <= 0x9E && c != 0x97)
+        out.push_byte(if upper { c + 32u8 } else { c })
+        before = c
     }
     std.text.from_utf8_lossy(out.view_of())
 }
