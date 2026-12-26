@@ -45,6 +45,10 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
 | `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user. A program that shows it can also change it: see [below](#changes-from-outside) |
 | `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language, the encoding and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
+| `--outside` | As `--bar`, but all the rows are text: the bar, and what is asked to find, replace or go to, go after the title of the terminal for the program around the editor to draw them. See [below](#a-bar-outside) |
+| `--rule-color=RRGGBB` | A line of that colour between the numbers and the text |
+| `--mark-color=RRGGBB` | The colour behind what is selected, which then keeps its own colours; without it, it is reversed |
+| `--accent=RRGGBB` | The colour of the bytes that are not letters in the view of the bytes |
 | `--origin=TEXT`, `--origin-color=RRGGBB` | What the bar says about where the file is from |
 | `--lists=FOLDER` | Ctrl+T in a list of lines leaves it as a file in this folder, such as `ERROR - app.log`, for the program around the editor to open it apart |
 | `--read-only` | To look at the file, not to change it |
@@ -104,9 +108,15 @@ Text pasted by the terminal itself (bracketed paste) is inserted as it is, witho
 
 A program around the editor that shows the text of `--mirror=FILE` in its own way can also change it: it writes `FILE.put` with the byte where the change starts and how many bytes it replaces, a line break, those bytes as they are now and the new ones. To tick a box at the byte 5: `5 3`, a line break, `[ ][x]`. The editor does it as one change that Ctrl+Z undoes and removes the file; if the text there is another one, nothing changes.
 
+## A bar outside
+
+With `--outside` the title of the terminal is the name of the file and then three parts, each after `␟`: the pieces of the left of the bar, those of the right and what is being asked. Each piece comes after `␞` and starts with a letter that says what it is: `P` place, `X` selected, `R` read-only, `L` live, `B` bookmarks, `M` modified, `N` note, `O` origin, `K` keep, `Z` size, `I` indentation, `W` wrap, `G` language, `E` encoding and `C` line ending. The question is its letter and what is typed: `F` find, `R` replace, `W` with, `A` ask, `G` go to, `L` lines, `O` reopen, `S` save with an encoding and `B` go to a byte.
+
+The program answers with keys: the same ones as in the editor. While looking for a text, Ctrl+E tells capitals from small letters, Ctrl+H goes to replace and back, Ctrl+L lists the lines and Ctrl+A replaces every match.
+
 ## Colours
 
-Code is highlighted according to the file name, or else its first lines; `.txt`, `.text`, `.csv` and `.tsv` stay plain. Only the terminal's own 16 colours are used, so they follow its theme. Selected text is shown reversed and without colour. Multi-line comments and strings are followed from the top of the file; an edit recomputes only from the changed line to the bottom of the screen.
+Code is highlighted according to the file name, or else its first lines; `.txt`, `.text`, `.csv` and `.tsv` stay plain. Only the terminal's own 16 colours are used, so they follow its theme. Selected text is shown reversed and without colour, or over `--mark-color`. Multi-line comments and strings are followed from the top of the file; an edit recomputes only from the changed line to the bottom of the screen.
 
 ## Files
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0
+
+- `--outside`: every row is text, and the bar and the questions go with the title of the terminal, for the program around the editor to draw them. While looking for a text there, Ctrl+E tells capitals from small letters, Ctrl+H goes to replace and back, and Ctrl+A replaces every match at once.
+- `--rule-color=RRGGBB`: a line between the numbers and the text.
+- `--mark-color=RRGGBB`: what is selected keeps its colours over that one instead of being reversed.
+- `--accent=RRGGBB`: the colour of the bytes that are not letters in the view of the bytes.
+
 ## 0.19.2
 
 - Fixed: with `--read-only`, and in a file with bytes that its encoding doesn't have, following the file and stopping (Ctrl+T twice) let it be changed, and saving could spoil those bytes. A big file could be changed from the start.

@@ -16,6 +16,8 @@ struct Chip {
     text: str
     colour: str
     does: Press = .Nothing
+    /// What it is, for [[outside_text]].
+    kind: str = "N"
 }
 
 const GAP: u64 = 2
@@ -29,34 +31,36 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
     let text = a.ed.text()
     let bytes = std.bytes.of_str(text)
     let left = Vec.new<Chip>()
+    // Outside there is no telling what fits.
+    let wide: u64 = if a.outside { 999 } else { a.cols }
     if a.place.is_empty() {
         let (line, column) = position(text, bytes.view_of(), a.ed.cursor())
-        left.push(Chip { text: "Ln $line, Col $column", colour: QUIET })
+        left.push(Chip { text: "Ln $line, Col $column", colour: QUIET, kind: "P" })
     } else {
-        left.push(Chip { text: a.place.trim(), colour: QUIET })
+        left.push(Chip { text: a.place.trim(), colour: QUIET, kind: "P" })
     }
     let (from, to) = a.ed.selection()
-    if to > from { left.push(Chip { text: "${text[from..to].char_count()} selected", colour: QUIET }) }
-    if a.read_only && a.cols >= 40 { left.push(Chip { text: "READ-ONLY", colour: YELLOW }) }
-    if a.following { left.push(Chip { text: "● Live", colour: "32" }) }
-    if !a.books.is_empty() { left.push(Chip { text: "◆ ${a.books.len()}", colour: BLUE, does: .Book }) }
-    if a.ed.is_dirty() { left.push(Chip { text: "● modified", colour: YELLOW }) }
+    if to > from { left.push(Chip { text: "${text[from..to].char_count()} selected", colour: QUIET, kind: "X" }) }
+    if a.read_only && wide >= 40 { left.push(Chip { text: "READ-ONLY", colour: YELLOW, kind: "R" }) }
+    if a.following { left.push(Chip { text: "● Live", colour: "32", kind: "L" }) }
+    if !a.books.is_empty() { left.push(Chip { text: "◆ ${a.books.len()}", colour: BLUE, does: .Book, kind: "B" }) }
+    if a.ed.is_dirty() { left.push(Chip { text: "● modified", colour: YELLOW, kind: "M" }) }
     if !a.message.is_empty() {
         left.push(Chip { text: a.message.clone(), colour: "0" })
     } else if !a.hits.is_empty() {
         // A list says of what.
-        left.push(Chip { text: a.name.clone(), colour: QUIET })
+        left.push(Chip { text: a.name.clone(), colour: QUIET, kind: "O" })
     } else if !a.origin.is_empty() {
-        left.push(Chip { text: a.origin.clone(), colour: if a.origin_colour is .Some(c) { "38;2;${c >> 16};${(c >> 8) & 255};${c & 255}" } else { QUIET } })
+        left.push(Chip { text: a.origin.clone(), colour: if a.origin_colour is .Some(c) { "38;2;${c >> 16};${(c >> 8) & 255};${c & 255}" } else { QUIET }, kind: "O" })
     }
     let right = Vec.new<Chip>()
-    if a.keeps && !a.hits.is_empty() && a.cols >= 40 { right.push(Chip { text: "Open apart: ^T", colour: BLUE, does: .Keep }) }
-    if a.cols >= 88 { right.push(Chip { text: size_text(text.len()), colour: QUIET }) }
-    if a.cols >= 64 { right.push(Chip { text: if a.ed.config.use_spaces { "Spaces: ${a.ed.config.tab_width}" } else { "Tabs: ${a.ed.config.tab_width}" }, colour: QUIET }) }
-    if a.cols >= 52 { right.push(Chip { text: if a.style.wrap { "Wrap: on" } else { "Wrap: off" }, colour: QUIET, does: .Wrap }) }
-    if a.cols >= 30 { right.push(Chip { text: language_name(a.syntax.lang), colour: QUIET }) }
-    if a.cols >= 60 && !a.big && a.hits.is_empty() { right.push(Chip { text: a.encoding.title(), colour: QUIET, does: .Encoding }) }
-    if a.cols >= 75 { right.push(Chip { text: if a.ed.is_crlf() { "CRLF" } else { "LF" }, colour: QUIET }) }
+    if a.keeps && !a.hits.is_empty() && wide >= 40 { right.push(Chip { text: "Open apart: ^T", colour: BLUE, does: .Keep, kind: "K" }) }
+    if wide >= 88 { right.push(Chip { text: size_text(text.len()), colour: QUIET, kind: "Z" }) }
+    if wide >= 64 { right.push(Chip { text: if a.ed.config.use_spaces { "Spaces: ${a.ed.config.tab_width}" } else { "Tabs: ${a.ed.config.tab_width}" }, colour: QUIET, kind: "I" }) }
+    if wide >= 52 { right.push(Chip { text: if a.style.wrap { "Wrap: on" } else { "Wrap: off" }, colour: QUIET, does: .Wrap, kind: "W" }) }
+    if wide >= 30 { right.push(Chip { text: language_name(a.syntax.lang), colour: QUIET, kind: "G" }) }
+    if wide >= 60 && !a.big && a.hits.is_empty() { right.push(Chip { text: a.encoding.title(), colour: QUIET, does: .Encoding, kind: "E" }) }
+    if wide >= 75 { right.push(Chip { text: if a.ed.is_crlf() { "CRLF" } else { "LF" }, colour: QUIET, kind: "C" }) }
     (left, right)
 }
 
@@ -68,6 +72,72 @@ fn title_text(a: App) -> str {
     out.push_str(if a.ed.is_dirty() { "● " } else if a.following { "▶ " } else { "" })
     let _ = push_safe(mut out, a.name[at..a.name.len()], 200)
     std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Between the parts of [[outside_text]], and between the pieces of a part.
+pub const PART: str = "␟"
+pub const CUT: str = "␞"
+/// The matches of a text bigger than this are not counted.
+const COUNTED_MAX: u64 = 4194304
+
+/// What goes after the title for a program that draws the bar and the questions itself: the pieces of
+/// the left, those of the right and the question, each part after [[PART]] and each piece after a
+/// [[CUT]]. The first letter of a piece says what it is: `P`lace, `X` selected, `R`ead-only, `L`ive,
+/// `B`ookmarks, `M`odified, `N`ote, `O`rigin, `K`eep, `Z` size, `I`ndent, `W`rap, lan`G`uage,
+/// `E`ncoding, `C` line ending. A question is its letter and what is typed: `F`ind, `R`eplace,
+/// `W`ith, `A`sk, `G`o to, `L`ines, re`O`pen and `S`ave with an encoding, or go to the byte `B`;
+/// then what helps to answer it, and `=` when capitals count.
+pub fn outside_text(a: App) -> str {
+    let out = std.bytes.Bytes.new()
+    let (left, right) = chips(a)
+    for part in [left, right] {
+        out.push_str(PART)
+        for c in part {
+            out.push_str(CUT)
+            out.push_str(c.kind)
+            let _ = push_safe(mut out, c.text, 300)
+        }
+    }
+    out.push_str(PART)
+    let asked: str = match a.mode {
+        .Edit => "",
+        .Find => "F",
+        .ReplaceWhat => "R",
+        .ReplaceWith => "W",
+        .ReplaceAsk => "A",
+        .GotoLine => "G",
+        .Filter => "L",
+        .ReopenAs => "O",
+        .SaveAs => "S",
+    }
+    if !asked.is_empty() {
+        out.push_str(asked)
+        let _ = push_safe(mut out, a.input, 300)
+        out.push_str(CUT)
+        let _ = push_safe(mut out, match a.mode {
+            .Find | .ReplaceWhat => a.matches_text(),
+            .ReplaceWith | .ReplaceAsk => a.query.clone(),
+            .ReopenAs | .SaveAs => a.encoding.title(),
+            _ => "",
+        }, 300)
+        out.push_str(CUT)
+        if a.exact { out.push_str("=") }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// How many times what is typed is in the text.
+fn App.matches_text(a: App) -> str {
+    if a.input.is_empty() || a.ed.text().len() > COUNTED_MAX { return "" }
+    let text: str = if a.exact { a.ed.text() } else { fold(a.ed.text()) }
+    let query: str = if a.exact { a.input.clone() } else { fold(a.input) }
+    let n: u64 = 0
+    let from: u64 = 0
+    while editor.find_in(text, query, from, true, true, false) is .Some(m) {
+        n += 1
+        from = m.1
+    }
+    if n == 1 { "1 match" } else { "$n matches" }
 }
 
 fn chip_width(c: Chip) -> u64 { column_of(c.text, 0, c.text.len()) }

@@ -95,6 +95,10 @@ pub struct App {
     levels: Levels
     /// One quiet row at the foot instead of the status and the keys, with where the file is from.
     bar: bool
+    /// That row and the questions are drawn by the program around it: see [[outside_text]].
+    outside: bool
+    /// Looking for a text tells capitals from small letters.
+    exact: bool
     /// Whether a list of lines can be kept as a file of its own.
     keeps: bool
     /// What was looked for to get this list of lines.
@@ -148,6 +152,8 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         books: [],
         levels: Levels { seen: "", of: [], worst: NO_LEVEL },
         bar: false,
+        outside: false,
+        exact: false,
         keeps: false,
         listed: "",
         origin: "",
@@ -210,6 +216,7 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
     r.read_only = true
     r.numbered = false
     r.style.tint = base.style.tint
+    r.exact = base.exact
     r.barred_as(base)
     r.resize(base.cols, base.rows)
     r
@@ -218,6 +225,7 @@ pub fn App.results(f: filesearch.Filter, query: str, base: App) -> App {
 /// Has the same bar as `base`, for a list made from it.
 fn App.barred_as(mut a: App, base: App) {
     a.bar = base.bar
+    a.outside = base.outside
     a.keeps = base.keeps
     a.origin = base.origin.clone()
     a.origin_colour = base.origin_colour
@@ -236,7 +244,7 @@ pub fn App.resize(mut a: App, cols: u64, rows: u64) {
 
 /// Rows of text: everything but the status and message rows, or the bar.
 pub fn App.text_rows(a: App) -> u64 {
-    let foot: u64 = if a.bar { 1 } else { 2 }
+    let foot: u64 = if a.outside { 0 } else if a.bar { 1 } else { 2 }
     if a.rows > foot { a.rows - foot } else { 1 }
 }
 
@@ -573,6 +581,20 @@ fn App.prompt_key(mut a: App, key: Key) {
         .Ctrl(c) => {
             if a.mode is .Find && c == 'f' {
                 a.find_from_cursor(true)
+            } else if a.mode is .Find && c == 'e' {
+                a.exact = !a.exact
+            } else if a.mode is .Find && c == 'h' && !a.read_only {
+                // What is typed stays when looking for it turns into replacing it, and back.
+                a.mode = .ReplaceWhat
+            } else if (a.mode is .ReplaceWhat | .ReplaceWith) && (c == 'f' || c == 'h') {
+                if a.mode is .ReplaceWith { a.input = a.query.clone() }
+                a.mode = .Find
+            } else if (a.mode is .Find | .ReplaceWhat | .ReplaceWith) && c == 'l' {
+                a.open_prompt(.Filter)
+            } else if (a.mode is .ReplaceWhat | .ReplaceWith) && c == 'a' {
+                // Every match at once, without going through the questions.
+                if a.mode is .ReplaceWhat { a.query = a.input.clone() } else { a.with = a.input.clone() }
+                a.message = "Replaced ${a.replace_every()}"
             }
         },
         .Tab => {},
@@ -580,8 +602,11 @@ fn App.prompt_key(mut a: App, key: Key) {
         .AltMove(_) => {},
         .Delete(_) => {},
         .Escape => {},
-        .F(_, _, _) => {},
-        .Mouse(_, _, _) => {},
+        .F(n, ctrl, _) => if a.outside && (n == 7 || n == 8) && !ctrl {
+            a.mode = .Edit
+            let _ = a.jump_key(key)
+        },
+        .Mouse(act, col, row) => if a.outside { a.mouse(act, col, row) },
     }
 }
 
@@ -679,7 +704,7 @@ fn App.goto_time(mut a: App) {
     }
 }
 
-/// Selects the next or previous match of the prompt text, ignoring case.
+/// Selects the next or previous match of the prompt text, ignoring case unless `exact`.
 pub fn App.find_from_cursor(mut a: App, forward: bool) {
     a.query = a.input.clone()
     if a.query.is_empty() {
@@ -687,8 +712,8 @@ pub fn App.find_from_cursor(mut a: App, forward: bool) {
     }
     // Both sides are folded here: the library's own case-insensitive search copies the whole
     // text at every position. Folding only these letters keeps byte offsets.
-    let text = fold(a.ed.text())
-    let query = fold(a.query)
+    let text: str = if a.exact { a.ed.text() } else { fold(a.ed.text()) }
+    let query: str = if a.exact { a.query.clone() } else { fold(a.query) }
     let (from, to) = a.ed.selection()
     let at = if forward { to } else { from }
     if editor.find_in(text, query, at, true, forward, !a.big) is .Some(m) {
@@ -700,6 +725,30 @@ pub fn App.find_from_cursor(mut a: App, forward: bool) {
     } else {
         a.message = "No match"
     }
+}
+
+/// Changes every match of `query` for `with` as one step to undo: how many.
+fn App.replace_every(mut a: App) -> u64 {
+    if a.query.is_empty() || a.read_only { return 0 }
+    let text = a.ed.text()
+    let seen: str = if a.exact { text.clone() } else { fold(text) }
+    let query: str = if a.exact { a.query.clone() } else { fold(a.query) }
+    let out = std.bytes.Bytes.new()
+    let n: u64 = 0
+    let from: u64 = 0
+    while editor.find_in(seen, query, from, true, true, false) is .Some(m) {
+        out.push_str(text[from..m.0])
+        out.push_str(a.with)
+        from = m.1
+        n += 1
+    }
+    if n == 0 { return 0 }
+    out.push_str(text[from..text.len()])
+    let line = a.cursor_line()
+    a.ed.select_all()
+    a.ed.insert(std.text.from_utf8_lossy(out.view_of()))
+    a.go_to_line(line)
+    n
 }
 
 /// `s` in lower case, with every byte in its place: only the letters of ASCII and those with an

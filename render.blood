@@ -35,7 +35,7 @@ pub fn render_rows(a: App) -> Vec<str> {
                 out.push_str(if line == here { "" } else { DIM })
                 push_spaces(mut out, gutter - 1 - label.len())
                 out.push_str(label)
-                out.push_str(if a.books.contains(line) { "\x1b[22;34m▌" } else { " " })
+                out.push_str(if a.books.contains(line) { "\x1b[22;34m▌" } else { rule_of(a.style.rule) })
                 out.push_str(RESET)
             }
             if !tint.is_empty() {
@@ -51,9 +51,9 @@ pub fn render_rows(a: App) -> Vec<str> {
                 part = std.num.min(part, parts.len() - 1)
                 let from = column_of(text, at, parts[part])
                 next = part + 1 < parts.len()
-                push_line(mut out, text, at, end, spans, from, if next { column_of(text, at, parts[part + 1]) - from } else { width + 1 }, sel_from, sel_to)
+                push_line(mut out, text, at, end, spans, from, if next { column_of(text, at, parts[part + 1]) - from } else { width + 1 }, sel_from, sel_to, a.style.mark, tint)
             } else {
-                push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to)
+                push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to, a.style.mark, tint)
             }
             if !tint.is_empty() {
                 out.push_str("\x1b[49m")
@@ -68,9 +68,16 @@ pub fn render_rows(a: App) -> Vec<str> {
                 more = false
             }
         } else {
-            out.push_str(DIM)
-            out.push_str("~")
-            out.push_str(RESET)
+            // Inside of another program nothing says that there are no more lines.
+            if !a.bar {
+                out.push_str(DIM)
+                out.push_str("~")
+                out.push_str(RESET)
+            } else if gutter > 0 && a.style.rule.is_some() {
+                push_spaces(mut out, gutter - 1)
+                out.push_str(rule_of(a.style.rule))
+                out.push_str(RESET)
+            }
         }
         if map > 0 {
             a.push_map(mut out, row, count)
@@ -78,6 +85,7 @@ pub fn render_rows(a: App) -> Vec<str> {
         rows.push(std.text.from_utf8_lossy(out.view_of()))
         row += 1
     }
+    if a.outside { return rows }
     if a.bar {
         if a.rows > 1 { rows.push(bar_row(a)) }
         return rows
@@ -91,6 +99,12 @@ pub fn render_rows(a: App) -> Vec<str> {
     rows
 }
 
+/// The last column of the numbers: a line, or nothing.
+fn rule_of(rule: Option<u32>) -> str {
+    let .Some(c) = rule else { return " " }
+    "\x1b[22;38;2;${c >> 16};${(c >> 8) & 255};${c & 255}m▕"
+}
+
 /// Puts a colour behind the text; empty for none.
 fn tint_of(tint: Option<u32>) -> str {
     let .Some(c) = tint else { return "" }
@@ -98,8 +112,11 @@ fn tint_of(tint: Option<u32>) -> str {
 }
 
 /// Columns `left..left + width` of the line `from..to`, coloured by `spans` (offsets within
-/// the line), with the selection reversed and uncoloured.
-fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec<highlight.Span>, left: u64, width: u64, sel_from: u64, sel_to: u64) {
+/// the line), with the selection over `mark`, or reversed and uncoloured without it. `tint` is the
+/// code of what is behind the rest.
+fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec<highlight.Span>, left: u64, width: u64, sel_from: u64, sel_to: u64, mark: Option<u32>, tint: str) {
+    let on: str = if mark is .Some(_) { tint_of(mark) } else { REVERSE }
+    let off: str = if mark is .None { REVERSE_OFF } else if tint.is_empty() { "\x1b[49m" } else { tint.clone() }
     let at = from
     let col: u64 = 0
     let lit = false
@@ -113,13 +130,13 @@ fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec
             while span < spans.len() && spans[span].end <= at - from {
                 span += 1
             }
-            let colour = if !selected && span < spans.len() { colour_of(spans[span].kind) } else { NO_COLOUR }
+            let colour = if (!selected || mark is .Some(_)) && span < spans.len() { colour_of(spans[span].kind) } else { NO_COLOUR }
             if colour != ink {
                 push_colour(mut out, colour)
                 ink = colour
             }
             if selected != lit {
-                out.push_str(if selected { REVERSE } else { REVERSE_OFF })
+                out.push_str(if selected { on } else { off })
                 lit = selected
             }
             let skip: u64 = if col < left { left - col } else { 0 }
@@ -139,13 +156,13 @@ fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec
     // A selected line break shows as one reversed blank.
     if at == to && to >= sel_from && to < sel_to && col >= left && col < left + width {
         if !lit {
-            out.push_str(REVERSE)
+            out.push_str(on)
             lit = true
         }
         out.push_str(" ")
     }
     if lit {
-        out.push_str(REVERSE_OFF)
+        out.push_str(off)
     }
 }
 
@@ -240,7 +257,7 @@ fn message_row(a: App) -> str {
 
 /// The 1-based screen `(row, column)` of the cursor.
 pub fn cursor_screen(a: App) -> (u64, u64) {
-    if prompt_text(a) is .Some(p) {
+    if !a.outside && prompt_text(a) is .Some(p) {
         let room: u64 = if a.cols > 0 { a.cols - 1 } else { 0 }
         let shown = if a.message.is_empty() { tail_of(p, room) } else { a.message.clone() }
         let col = std.num.min(column_of(shown, 0, shown.len()), room)
@@ -266,7 +283,7 @@ pub fn cursor_screen(a: App) -> (u64, u64) {
 pub fn render(a: App) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("\x1b[?2026h\x1b[?25l")
-    if a.bar { out.push_str("\x1b]2;${title_text(a)}\x07") }
+    if a.bar { out.push_str("\x1b]2;${title_text(a)}${if a.outside { outside_text(a) } else { "" }}\x07") }
     let rows = render_rows(a)
     let i: u64 = 0
     while i < rows.len() {
@@ -276,6 +293,8 @@ pub fn render(a: App) -> str {
         i += 1
     }
     let (row, col) = cursor_screen(a)
-    out.push_str("\x1b[$row;${col}H\x1b[?25h\x1b[?2026l")
+    // While something is typed outside, the cursor is there.
+    let hidden: str = if a.outside && prompt_text(a).is_some() { "" } else { "\x1b[?25h" }
+    out.push_str("\x1b[$row;${col}H$hidden\x1b[?2026l")
     std.text.from_utf8_lossy(out.view_of())
 }
