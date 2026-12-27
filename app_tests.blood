@@ -117,7 +117,7 @@ test "replace one by one and all" {
     let _ = press(mut a, "\x08a\rbb\ryn")
     assert a.ed.text() == "bb a a A"
     let _ = press(mut a, "a")
-    assert a.ed.text() == "bb bb bb A"
+    assert a.ed.text() == "bb bb bb bb"
     assert a.mode == .Edit
 }
 

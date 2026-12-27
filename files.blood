@@ -1,7 +1,7 @@
 /// Reading and writing the edited file without ever corrupting it.
 namespace edit
 
-pub const MAX_FILE: u64 = 10485760
+pub const MAX_FILE: u64 = 4194304
 
 /// Why a file cannot be opened or saved.
 pub struct Refused {
@@ -38,16 +38,16 @@ pub fn has_mixed_endings(text: str) -> bool {
     crlf && lf
 }
 
-fn read_bytes(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { Refused } {
+fn read_bytes(path: str, most: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { Refused } {
     try {
         let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
         if info.kind != std.sys.FileKind.File {
             fail Refused { why: "$path is not a regular file" }
         }
-        if info.len > MAX_FILE {
-            fail Refused { why: "$path is larger than 10 MB" }
+        if info.len > most {
+            fail Refused { why: "$path is larger than ${most / 1048576} MB" }
         }
-        std.sys.Fs.read_regular_bounded(path, MAX_FILE)?
+        std.sys.Fs.read_regular_bounded(path, most)?
     } catch {
         std.sys.IoError { kind, .. } => fail Refused { why: "cannot read $path: $kind" },
         Refused { why } => fail Refused { why: why.clone() },
@@ -114,10 +114,15 @@ pub fn Document.open(path: str) -> Document needs { std.sys.Fs } fails { Refused
 
 /// The same in the encoding that is given, whatever it looks like.
 pub fn Document.open_as(path: str, encoding: Option<textcodec.Encoding>) -> Document needs { std.sys.Fs } fails { Refused } {
+    Document.open_up_to(path, encoding, MAX_FILE)?
+}
+
+/// The same with files of up to `most` bytes.
+pub fn Document.open_up_to(path: str, encoding: Option<textcodec.Encoding>, most: u64) -> Document needs { std.sys.Fs } fails { Refused } {
     if !file_exists(path)? {
         return Document { path: path.clone(), text: "", encoding: encoding ?? plain_encoding(), disk: .None }
     }
-    let bytes = read_bytes(path)?
+    let bytes = read_bytes(path, most)?
     let how = encoding ?? textcodec.detect(bytes.view_of())
     let read = textcodec.decode(bytes.view_of(), how)
     let lossy = read.had_errors()
@@ -130,7 +135,7 @@ pub fn Document.changed_outside(d: Document) -> bool needs { std.sys.Fs } fails 
         return d.disk.is_some()
     }
     if d.disk is .Some(known) {
-        let now = read_bytes(d.path)?
+        let now = read_bytes(d.path, std.num.max(known.len(), MAX_FILE))?
         return now.view_of() != known.view_of()
     }
     true

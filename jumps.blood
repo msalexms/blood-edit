@@ -177,7 +177,7 @@ fn App.jump_key(mut a: App, key: Key) -> bool {
 /// Asks for the encoding to read the file again with, or to save it in.
 fn App.ask_encoding(mut a: App, save: bool) {
     if a.mirrored || !a.hits.is_empty() || a.big {
-        a.message = "Only for a whole file of up to 10 MB"
+        a.message = "Only for a whole file of up to 4 MB"
     } else if save && a.read_only {
         a.message = "Read only"
     } else if !save && a.ed.is_dirty() {

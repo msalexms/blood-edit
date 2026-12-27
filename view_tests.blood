@@ -56,7 +56,7 @@ test "a list of lines is kept as a file of its own" {
         assert std.text.from_utf8_lossy(kept) == "      2  error two\n      4  WARN four"
         // Still in the list, to go on from it.
         assert a.ed.line_count() == 2 && a.message == "Kept apart"
-        assert list_name("a\x07b", "C:\\x\\y.txt") == "a_b - y.txt"
+        assert list_name("a\x07b - y.txt ") == "a_b - y.txt"
     }
 }
 
@@ -75,7 +75,7 @@ test "filtering a small file and going to a line" {
         assert here(a) == "WARN four"
         assert !a.read_only
         feed(mut v, mut a, "\x0cnothing\r")
-        assert a.message == "No lines contain nothing"
+        assert a.message == "No lines contain \u{201C}nothing\u{201D}"
         assert !a.read_only
     }
 }

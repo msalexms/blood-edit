@@ -1,0 +1,95 @@
+/// What the program around the editor asks of it without a key of its own: Ctrl+Shift+F12, a text and
+/// Enter. Only with `--outside`, and whatever else is being typed is left as it was.
+namespace edit
+
+/// Hears the orders among the keys.
+pub struct Ear {
+    text: Option<str>
+}
+
+pub enum Heard {
+    /// The key is not of an order.
+    Not
+    Listening
+    Order(str)
+}
+
+pub fn Ear.new() -> Ear { Ear { text: .None } }
+
+/// Whether an order has begun.
+pub fn Ear.busy(e: Ear) -> bool { e.text is .Some(_) }
+
+pub fn Ear.hear(mut e: Ear, key: Key) -> Heard {
+    if key is .F(12, true, true) {
+        e.text = .Some("")
+        return .Listening
+    }
+    if e.text is .None { return .Not }
+    let had: str = e.text.clone() ?? ""
+    if key is .Char(s) {
+        e.text = .Some("$had$s")
+        return .Listening
+    }
+    e.text = .None
+    if key is .Enter { return .Order(had) }
+    .Not
+}
+
+/// Does `order`, a name and after `=` what it takes: `wrap` and `indent` with 1 or 0; `saving` with
+/// `t` to drop the blanks at the end of the lines and `n` to end with a line break; `numbers` and `map` with 1 or 0 and `tint` with
+/// `RRGGBB` or nothing; `spaces` and `tabs` with the columns of a level; `syntax` with the name of a language, `auto` for
+/// that of the file; `open` and `save` with the title of an encoding; `at` with a byte and `top` with a
+/// line of a big file. Alone: `reload`, `overwrite`, `dismiss`, `earlier`, `later`.
+fn App.obey(mut a: App, order: str) {
+    let cut = order.len()
+    for i in 0..order.len() { if order.byte(i) == '=' && cut == order.len() { cut = i } }
+    let value: str = if cut < order.len() { order[cut + 1..order.len()].clone() } else { "" }
+    let on = value == "1"
+    let n: Option<u64> = try { .Some(std.num.parse_u64(value)?) } catch { _ => .None }
+    match order[0..cut] {
+        "wrap" => if a.style.wrap != on {
+            a.style.wrap = on
+            a.left = 0
+            a.top_part = 0
+        },
+        "indent" => {
+            a.style.auto_indent = on
+            a.ed.config.auto_indent = on
+        },
+        "spaces" | "tabs" => if n is .Some(wide) && wide >= 1 && wide <= 16 {
+            let spaces = order.starts_with("spaces")
+            a.style.spaces = if spaces { wide } else { 0 }
+            a.style.tab = if spaces { TAB_WIDTH } else { wide }
+            a.ed.config.use_spaces = spaces
+            a.ed.config.tab_width = wide
+        },
+        "numbers" => {
+            a.style.numbers = on
+            if a.hits.is_empty() { a.numbered = on }
+        },
+        "map" => a.style.map = on,
+        "tint" => a.style.tint = colour(value, 0),
+        "syntax" => a.syntax = Syntax.named(value, a.name, a.ed.text()),
+        "saving" => a.want = .Saving(value.contains("t"), value.contains("n")),
+        "open" | "save" => a.want = .Recode(value, order.starts_with("save")),
+        "reload" => a.want = .Reload,
+        "overwrite" => a.want = .Overwrite,
+        "dismiss" => a.conflict = "",
+        "earlier" => a.want = .Earlier,
+        "later" => a.want = .Later,
+        "at" => if n is .Some(at) { a.want = .Seek(at) },
+        "top" => if n is .Some(to) { a.look_at(to) },
+        _ => {},
+    }
+}
+
+/// Puts line `to` at the top, with the cursor on the screen.
+fn App.look_at(mut a: App, to: u64) {
+    let count = a.ed.line_count()
+    let height = a.text_rows()
+    a.top = std.num.min(to, if count > height { count - height } else { 0 })
+    a.top_part = 0
+    let line = a.cursor_line()
+    let into = std.num.min(std.num.max(line, a.top), a.top + height - 1)
+    if into != line { a.go_to_line(into) }
+}

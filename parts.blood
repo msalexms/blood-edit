@@ -55,8 +55,13 @@ pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs 
     let text = if trim { app.ed.prepare_save(true, false) } else { app.ed.to_text() }
     let data = std.bytes.of_str(text)
     try {
-        let total = splice(std.sys.Fs.resolve(v.path)?, b.start, b.raw.len(), data.view_of())?
-        v.big = .Some(Big { total, start: b.start, end: b.start + data.len(), lines: line_starts(data.view_of(), b.start), raw: data.clone() })
+        let start = b.start
+        let total = splice(std.sys.Fs.resolve(v.path)?, start, b.raw.len(), data.view_of())?
+        v.big = .Some(Big { total, start, end: start + data.len(), lines: line_starts(data.view_of(), start), raw: data.clone() })
+        // What comes after may have moved.
+        let kept: Vec<(u64, u64)> = []
+        for m in v.marks { if m.0 <= start { kept.push(m) } }
+        v.marks = kept
         app.scroll_to_cursor()
         app.ed.mark_saved()
         app.message = "Saved"

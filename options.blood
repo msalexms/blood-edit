@@ -19,6 +19,10 @@ pub struct Style {
     mark: Option<u32> = .None
     /// Red, green and blue of the bytes that are not letters.
     accent: Option<u32> = .None
+    /// `spaces` counts whatever the file has, as the program around the editor says what it wants.
+    exact: bool = false
+    /// Columns of a level with tabs.
+    tab: u64 = TAB_WIDTH
 }
 
 pub fn Style.default() -> Style {
@@ -53,6 +57,8 @@ pub struct Options {
     /// The folder where a list of lines goes when it is asked for apart; empty when it can't.
     lists: str = ""
     read_only: bool = false
+    /// The language by its name, or empty to tell it from the file.
+    syntax: str = ""
 }
 
 /// The last argument is always the path, whatever it looks like. `None` when another one is not
@@ -66,6 +72,15 @@ pub fn parse_options(args: [str]) -> Option<Options> {
         let arg = args[i]
         if arg == "--tabs" {
             o.style.spaces = 0
+        } else if arg.starts_with("--tabs=") {
+            let n = number(arg, 7) ?? 0
+            if n < 1 || n > 16 {
+                return .None
+            }
+            o.style.spaces = 0
+            o.style.tab = n
+        } else if arg.starts_with("--syntax=") {
+            o.syntax = arg[9..arg.len()].clone()
         } else if arg.starts_with("--spaces=") {
             let n = number(arg, 9) ?? 0
             if n < 1 || n > 16 {
@@ -90,6 +105,7 @@ pub fn parse_options(args: [str]) -> Option<Options> {
         } else if arg == "--outside" {
             o.bar = true
             o.outside = true
+            o.style.exact = true
         } else if arg.starts_with("--rule-color=") {
             let .Some(c) = colour(arg, 13) else { return .None }
             o.style.rule = .Some(c)

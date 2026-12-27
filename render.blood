@@ -31,7 +31,7 @@ pub fn render_rows(a: App) -> Vec<str> {
             let tint: str = if line == here { tint_of(a.style.tint) } else { "" }
             if gutter > 0 {
                 // The number is on the first row of its line, and brighter on the line of the cursor.
-                let label: str = if part == 0 { "${line + 1}" } else { "" }
+                let label: str = if part == 0 { "${line + 1 + a.line_base}" } else { "" }
                 out.push_str(if line == here { "" } else { DIM })
                 push_spaces(mut out, gutter - 1 - label.len())
                 out.push_str(label)
@@ -186,7 +186,7 @@ pub fn position(text: str, b: [u8], cursor: u64) -> (u64, u64) {
 fn status_row(a: App, text: str, b: [u8]) -> str {
     let (line, column) = position(text, b, a.ed.cursor())
     let ending: str = if a.ed.is_crlf() { "CRLF" } else { "LF" }
-    let right: str = if a.place.is_empty() { "Ln $line, Col $column  ${a.encoding.title()}  $ending " } else { a.place.clone() }
+    let right: str = if a.place.is_empty() { "Ln ${line + a.line_base}, Col $column  ${a.encoding.title()}  $ending " } else { a.place.clone() }
     let mark: str = if a.ed.is_dirty() { " [+]" } else { "" }
     let out = std.bytes.Bytes.new()
     out.push_str(REVERSE)

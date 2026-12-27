@@ -37,13 +37,27 @@ pub struct LineMark {
 /// drops the marks after the line it changes, so only those are computed again.
 pub struct Syntax {
     lang: highlight.Lang
+    /// The language that was asked for by its name; empty to tell it from the file.
+    named: str
     /// The text the marks were computed from.
     seen: str
     marks: Vec<LineMark>
 }
 
-pub fn Syntax.new(name: str, source: str) -> Syntax {
-    Syntax { lang: highlight.detect(name, source), seen: "", marks: [] }
+pub fn Syntax.new(name: str, source: str) -> Syntax { Syntax.named("", name, source) }
+
+/// In the language `asked`, or in that of the file when there is none with that name.
+pub fn Syntax.named(asked: str, name: str, source: str) -> Syntax {
+    Syntax { lang: language_with(asked) ?? highlight.detect(name, source), named: asked.clone(), seen: "", marks: [] }
+}
+
+fn language_with(id: str) -> Option<highlight.Lang> {
+    let all: [highlight.Lang; 23] = [
+        .Rust, .Python, .JavaScript, .Json, .Toml, .Yaml, .Shell, .Ini, .Nginx, .Markdown, .Html, .Css,
+        .Go, .C, .Java, .Php, .Sql, .Lua, .Dockerfile, .Make, .Generic, .Log, .Plain,
+    ]
+    for l in all { if l.id() == id { return .Some(l) } }
+    if id == "blood" { .Some(.Blood) } else { .None }
 }
 
 /// What starts a comment that ends with its line; empty when nothing does.

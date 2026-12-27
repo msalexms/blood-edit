@@ -33,9 +33,15 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
     let left = Vec.new<Chip>()
     // Outside there is no telling what fits.
     let wide: u64 = if a.outside { 999 } else { a.cols }
-    if a.place.is_empty() {
+    if a.outside && a.part is .Some(p) {
+        // Where the part starts and ends, the size of the file, the first line on the screen, how many
+        // fit and how many there are.
+        left.push(Chip { text: "${p.0} ${p.1} ${p.2} ${a.top} ${a.text_rows()} ${a.ed.line_count()}", colour: QUIET, kind: "V" })
+    }
+    if a.outside && !a.conflict.is_empty() { left.push(Chip { text: a.conflict.clone(), colour: YELLOW, kind: "Q" }) }
+    if a.place.is_empty() || (a.outside && a.hits.is_empty()) {
         let (line, column) = position(text, bytes.view_of(), a.ed.cursor())
-        left.push(Chip { text: "Ln $line, Col $column", colour: QUIET, kind: "P" })
+        left.push(Chip { text: "Ln ${if a.line_exact { "" } else { "~" }}${line + a.line_base}, Col $column", colour: QUIET, kind: "P" })
     } else {
         left.push(Chip { text: a.place.trim(), colour: QUIET, kind: "P" })
     }
@@ -46,7 +52,7 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
     if !a.books.is_empty() { left.push(Chip { text: "◆ ${a.books.len()}", colour: BLUE, does: .Book, kind: "B" }) }
     if a.ed.is_dirty() { left.push(Chip { text: "● modified", colour: YELLOW, kind: "M" }) }
     if !a.message.is_empty() {
-        left.push(Chip { text: a.message.clone(), colour: "0" })
+        left.push(Chip { text: a.message.clone(), colour: "0", kind: if a.told { "T" } else { "N" } })
     } else if !a.hits.is_empty() {
         // A list says of what.
         left.push(Chip { text: a.name.clone(), colour: QUIET, kind: "O" })
@@ -84,7 +90,8 @@ const COUNTED_MAX: u64 = 4194304
 /// the left, those of the right and the question, each part after [[PART]] and each piece after a
 /// [[CUT]]. The first letter of a piece says what it is: `P`lace, `X` selected, `R`ead-only, `L`ive,
 /// `B`ookmarks, `M`odified, `N`ote, `O`rigin, `K`eep, `Z` size, `I`ndent, `W`rap, lan`G`uage,
-/// `E`ncoding, `C` line ending. A question is its letter and what is typed: `F`ind, `R`eplace,
+/// `E`ncoding, `C` line ending, the `V`iew of a big file, the `Q`uestion of a file that changed on both
+/// sides and what is `T`old for a moment. A question is its letter and what is typed: `F`ind, `R`eplace,
 /// `W`ith, `A`sk, `G`o to, `L`ines, re`O`pen and `S`ave with an encoding, or go to the byte `B`;
 /// then what helps to answer it, and `=` when capitals count.
 pub fn outside_text(a: App) -> str {
@@ -203,18 +210,22 @@ fn App.press_bar(mut a: App, col: u64) {
 fn size_text(n: u64) -> str {
     if n < 1024 { return "$n B" }
     let (unit, name) = if n < 1048576 { (1024u64, "KB") } else { (1048576u64, "MB") }
-    "${n / unit}.${n % unit * 10 / unit} $name"
+    if unit == 1024 { "${n / unit}.${n % unit * 10 / unit} $name" } else {
+        let part = n % unit * 100 / unit
+        "${n / unit}.${if part < 10 { "0" } else { "" }}$part $name"
+    }
 }
 
 fn language_name(l: highlight.Lang) -> str {
     match l {
-        .JavaScript => "JavaScript / TS",
+        .JavaScript => "JavaScript / TypeScript",
         .Json => "JSON",
         .Toml => "TOML",
         .Yaml => "YAML",
-        .Ini => "INI",
+        .Ini => "Config / INI",
         .Html => "HTML / XML",
-        .Css => "CSS",
+        .Css => "CSS / SCSS",
+        .Java => "Java / C# / Kotlin",
         .C => "C / C++",
         .Php => "PHP",
         .Sql => "SQL",

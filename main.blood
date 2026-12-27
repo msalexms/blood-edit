@@ -25,6 +25,10 @@ fn say(s: str) needs { std.sys.Stdio } {
 fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs } {
     try {
         if !overwrite && doc.changed_outside()? {
+            if app.outside {
+                app.conflict = "changed on the server since you opened it"
+                return
+            }
             overwrite = true
             app.message = "The file changed on disk. Press Ctrl+S again to overwrite it."
             return
@@ -32,6 +36,7 @@ fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs
         doc.save(if doc.trim || doc.final_newline { app.ed.prepare_save(doc.trim, doc.final_newline) } else { app.ed.to_text() })?
         app.scroll_to_cursor()
         app.ed.mark_saved()
+        app.conflict = ""
         app.message = "Saved"
         if doc.encoding.languages() != "Unicode" {
             // As every program does, by the standard; but it is not what was written.
@@ -45,7 +50,10 @@ fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs
             }
         }
     } catch {
-        Refused { why } => app.message = why.clone(),
+        Refused { why } => {
+            app.told = app.outside
+            app.message = why.clone()
+        },
     }
     overwrite = false
 }
@@ -80,9 +88,38 @@ fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_
     app.message = if doc.lossy { doc.remark() } else { "Opened as ${to.title()}" }
 }
 
-/// Shows the bytes of the file until Escape or, with true, until the program is left.
-fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, outside: bool) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
-    let .Some(h) = HexView.open(path) else { return false }
+/// Reads the file again as it is now, without the changes that there were.
+fn reload(mut app: App, mut view: View, mut doc: Document) needs { std.sys.Fs } {
+    app.conflict = ""
+    if view.big is .Some(b) {
+        view.load_from(mut app, b.start, false)
+        return
+    }
+    let fresh: Document = try { Document.open_up_to(doc.path, .Some(doc.encoding), HEX_MAX)? } catch { Refused { why } => {
+        app.told = app.outside
+        app.message = "Reload failed: $why"
+        return
+    } }
+    fresh.trim = doc.trim
+    fresh.final_newline = doc.final_newline
+    let keep_out = app.locked && !doc.lossy
+    doc = move fresh
+    app.renew(doc.text)
+    app.locked = keep_out || doc.lossy
+    app.read_only = app.locked || app.following
+}
+
+@derive(Copy, std.Eq)
+enum Left {
+    Back
+    Quit
+    /// To see them as text.
+    Text
+}
+
+/// Shows the bytes of the file until Escape, or until the program is left.
+fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, outside: bool) -> Left needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+    let .Some(h) = HexView.open(path) else { return .Back }
     h.bar = bar
     h.outside = outside
     h.tint = style.tint
@@ -91,6 +128,7 @@ fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, o
     let decoder = Decoder.new()
     let chunk = std.bytes.Bytes.new()
     let seen: (u64, u64) = (0, 0)
+    let ear = Ear.new()
     loop {
         let size = screen.size()
         if size != seen {
@@ -102,9 +140,23 @@ fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, o
         let open: bool = screen.read(if decoder.is_waiting() { ESC_WAIT_MS } else { IDLE_MS }, mut chunk)
         let keys = if chunk.len() > 0 { decoder.feed(chunk.view_of()) } else { decoder.flush() }
         for key in keys {
+            if outside {
+                match ear.hear(key) {
+                    .Not => {},
+                    .Listening => continue,
+                    .Order(order) => {
+                        if order == "text" {
+                            if h.total <= HEX_MAX { return .Text }
+                            h.message = "Too big to show as text"
+                        }
+                        continue
+                    },
+                }
+            }
             match h.handle(key) {
-                .Quit => return true,
-                .Back => return false,
+                .Quit => return .Quit,
+                // Around it there is something else that goes back.
+                .Back => if !outside { return .Back },
                 .Continue => {},
             }
         }
@@ -113,7 +165,7 @@ fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, o
             h.copied = ""
         }
         if keys.len() > 0 { say(h.render()) }
-        if !open { return true }
+        if !open { return .Quit }
     }
 }
 
@@ -141,6 +193,23 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
             continue
         }
         if app.want is .Bytes { return false }
+        if app.want is .Reload {
+            app.want = .Nothing
+            reload(mut app, mut view, mut doc)
+            continue
+        }
+        if app.want is .Overwrite {
+            app.want = .Nothing
+            overwrite = true
+            save(mut app, mut doc, mut overwrite)
+            continue
+        }
+        if app.want is .Saving(trim, last) {
+            doc.trim = trim
+            doc.final_newline = last
+            app.want = .Nothing
+            continue
+        }
         view.serve(mut app)
         if action == .Save && view.big is .Some(_) {
             view.save_part(mut app, doc.trim)
@@ -160,7 +229,8 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
 
 /// Where the file is being read, for the next time. `places` is empty when it is not kept.
 fn keep_place(places: str, path: str, app: App, mut kept: u64) needs { std.sys.Fs } {
-    let line = line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1
+    let line = line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1 + app.line_base
+    if !app.line_exact { return }
     if !places.is_empty() && line != kept {
         write_place(places, path, line)
         kept = line
@@ -189,7 +259,7 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
             }
             if app.want is .Bytes {
                 app.want = .Nothing
-                if show_bytes(mut screen, view.path, app.style, app.bar, app.outside) { return true }
+                if show_bytes(mut screen, view.path, app.style, app.bar, app.outside) == .Quit { return true }
             }
             redraw = true
         }
@@ -200,6 +270,9 @@ fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Docum
         }
         if keys.len() == 0 && idle % REREAD_TURNS == 0 && !app.mirrored && view.reread(mut app, mut doc) {
             overwrite = false
+            redraw = true
+        }
+        if keys.len() == 0 && view.count(mut app) {
             redraw = true
         }
         if keys.len() == 0 && idle % SYNC_TURNS == 0 && sync.obey(mut view, mut app) {
@@ -294,17 +367,21 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     if options.blank {
         return keep_blank(path)
     }
+    // Shown as text when that is asked for.
+    let forced = false
     if is_binary(path) {
         let screen = console.Console.enter()
         say(ENTER_SCREEN)
-        while !show_bytes(mut screen, path, options.style, options.bar, options.outside) && !options.bar {}
+        let left: Left = .Back
+        while left == .Back { left = show_bytes(mut screen, path, options.style, options.bar, options.outside) }
         say(LEAVE_SCREEN)
         screen.leave()
-        return 0
+        if left == .Quit { return 0 }
+        forced = true
     }
-    let size = big_size(path)
+    let size: Option<u64> = if forced { .None } else { big_size(path) }
     let doc: Document = if size is .Some(_) { Document.view_only(path) } else { try {
-        Document.open(path)?
+        Document.open_up_to(path, .None, if forced { HEX_MAX } else { MAX_FILE })?
     } catch {
         Refused { why } => {
             complain(why)
@@ -312,6 +389,7 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
         },
     } }
     let app = App.styled(doc.text, doc.path, options.style)
+    if !options.syntax.is_empty() { app.syntax = Syntax.named(options.syntax, doc.path, doc.text) }
     app.bar = options.bar
     app.outside = options.outside
     app.origin = options.origin.clone()
@@ -320,15 +398,14 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     doc.final_newline = options.final_newline
     let view = View.new(path, size)
     app.mirrored = !options.view.is_empty()
-    app.locked = options.read_only || doc.lossy
+    app.locked = options.read_only || doc.lossy || forced
     app.read_only = app.mirrored || app.locked
     app.encoding = doc.encoding
     app.message = doc.remark()
     app.keeps = !options.lists.is_empty()
     view.lists = options.lists.clone()
     view.start(mut app)
-    // A file too big to edit has no line numbers of its own.
-    let places: str = if size is .Some(_) || app.mirrored { "" } else { options.positions.clone() }
+    let places: str = if app.mirrored { "" } else { options.positions.clone() }
     let start: Option<u64> = if options.line.is_some() || places.is_empty() { options.line } else { place_of(read_places(places), path) }
     if start is .Some(n) {
         app.mode = .GotoLine
@@ -351,8 +428,8 @@ fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty
     mirror.close()
     say(LEAVE_SCREEN)
     screen.leave()
-    if !places.is_empty() {
-        write_place(places, path, line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1)
+    if !places.is_empty() && app.line_exact {
+        write_place(places, path, line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1 + app.line_base)
     }
     if !clean {
         complain("input ended with unsaved changes; the file was not written")

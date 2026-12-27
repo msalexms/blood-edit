@@ -1,0 +1,91 @@
+namespace edit
+
+fn order(mut v: View, mut a: App, text: str) needs { std.sys.Fs } { feed(mut v, mut a, "\x1b[24;6~$text\r") }
+
+test "orders change the editor and leave alone what is being typed" {
+    provide { std.sys.SystemFs } {
+        let a = App.styled("\tone = 1\n\ttwo = 2\n", "a.zzz", Style { exact: true, spaces: 2, ..Style.default() })
+        a.outside = true
+        a.resize(60, 8)
+        let v = View.new("a.zzz", .None)
+        // What was asked for, and not what the file has.
+        assert a.ed.config.use_spaces && a.ed.config.tab_width == 2
+        order(mut v, mut a, "tabs=8")
+        assert !a.ed.config.use_spaces && a.ed.config.tab_width == 8
+        order(mut v, mut a, "wrap=1")
+        assert a.style.wrap
+        order(mut v, mut a, "syntax=sql")
+        assert outside_text(a).contains("GSQL")
+        a.show("select 1", 0, 0)
+        assert outside_text(a).contains("GSQL")
+        order(mut v, mut a, "syntax=auto")
+        assert outside_text(a).contains("GGeneric")
+        feed(mut v, mut a, "\x06two")
+        order(mut v, mut a, "indent=0")
+        feed(mut v, mut a, "x")
+        assert a.input == "twox" && !a.ed.config.auto_indent
+        feed(mut v, mut a, "\x1b")
+        order(mut v, mut a, "nothing=like this")
+        assert a.ed.text() == "select 1"
+    }
+}
+
+test "a big file is seen by parts, with the numbers of its lines" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("edit-orders")?
+        defer dir.close_quiet()
+        let path = std.path.join(dir.path(), "big.log")
+        let text = std.bytes.Bytes.new()
+        for i in 0u64..120000 { text.push_str("line ${100000 + i} with some text to make it longer\n") }
+        std.sys.Fs.write(path, text.view_of().to_vec())?
+        let a = App.new("", path)
+        a.outside = true
+        a.resize(80, 10)
+        let v = View.new(path, big_size(path))
+        v.start(mut a)
+        assert !a.line_exact
+        while !v.count(mut a) {}
+        assert outside_text(a).contains("Ln 120001, Col 1")
+        order(mut v, mut a, "earlier")
+        assert a.line_exact && a.part is .Some(p) && p.1 < p.2
+        let (from, _, total) = a.part ?? (0, 0, 0)
+        order(mut v, mut a, "earlier")
+        assert a.part is .Some(p) && p.1 == from
+        order(mut v, mut a, "later")
+        assert a.part is .Some(p) && p.0 == from
+        assert outside_text(a).contains("V$from ")
+        order(mut v, mut a, "at=0")
+        assert outside_text(a).contains("Ln 1, Col 1")
+        order(mut v, mut a, "top=40")
+        assert a.top == 40 && outside_text(a).contains("Ln 41, Col 1")
+        // A place in the middle is a guess until the lines before are counted.
+        order(mut v, mut a, "at=${total / 2}")
+        assert !a.line_exact
+        while !v.count(mut a) {}
+        let first = first_line(a.ed.text())
+        assert first.starts_with("line ${100000 + a.line_base} ")
+    }
+}
+
+test "a file that changed on both sides asks which to keep" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("edit-orders")?
+        defer dir.close_quiet()
+        let path = std.path.join(dir.path(), "a.txt")
+        std.sys.Fs.write(path, std.bytes.of_str("one\n"))?
+        let doc = Document.open(path)?
+        let a = App.new(doc.text, path)
+        a.outside = true
+        a.resize(80, 10)
+        let v = View.new(path, .None)
+        let _ = v.reread(mut a, mut doc)
+        feed(mut v, mut a, "x")
+        std.sys.Fs.write(path, std.bytes.of_str("one and more\n"))?
+        assert v.reread(mut a, mut doc) && outside_text(a).contains("Qchanged outside")
+        order(mut v, mut a, "dismiss")
+        assert !outside_text(a).contains("Qchanged") && !v.reread(mut a, mut doc)
+        order(mut v, mut a, "reload")
+        reload(mut a, mut v, mut doc)
+        assert a.ed.text() == "one and more\n" && !a.ed.is_dirty()
+    }
+}

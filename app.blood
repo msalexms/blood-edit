@@ -45,6 +45,15 @@ pub enum Want {
     Recode(str, bool)
     /// The bytes of the file.
     Bytes
+    /// What an order of the program around the editor needs of the file: see [[App.obey]].
+    Reload
+    Overwrite
+    /// What saving does to the text: blanks at the end of the lines, a line break at the end.
+    Saving(bool, bool)
+    /// Another part of a big file: the one before, the one after, or the one at a byte.
+    Earlier
+    Later
+    Seek(u64)
     /// The next or previous line of a level outside the window of a big file.
     Level(u8, bool)
 }
@@ -84,6 +93,17 @@ pub struct App {
     big: bool
     /// Shown instead of the line and column.
     place: str
+    /// What part of a big file is on hand, for the program around: where it starts and ends, and the
+    /// size of the file.
+    part: Option<(u64, u64, u64)>
+    /// The lines of the file before the text on hand, and whether they are counted or a guess.
+    line_base: u64
+    line_exact: bool
+    /// Another program changed the file and here there are changes too: what happened.
+    conflict: str
+    /// `message` is for a moment, over the program around.
+    told: bool
+    ear: Ear
     /// Line numbers beside the text.
     numbered: bool
     /// The text is a list of filtered lines: where each is in the file.
@@ -114,8 +134,8 @@ pub fn App.new(source: str, name: str) -> App {
 }
 
 fn config_for(source: str, style: Style) -> editor.Config {
-    let tabs = style.spaces == 0 || indents_with_tabs(source)
-    editor.Config { tab_width: if tabs { TAB_WIDTH } else { style.spaces }, use_spaces: !tabs, auto_indent: style.auto_indent }
+    let tabs = style.spaces == 0 || (!style.exact && indents_with_tabs(source))
+    editor.Config { tab_width: if tabs { style.tab } else { style.spaces }, use_spaces: !tabs, auto_indent: style.auto_indent }
 }
 
 pub fn App.styled(source: str, name: str, style: Style) -> App {
@@ -146,6 +166,12 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
         mirrored: false,
         big: false,
         place: "",
+        part: .None,
+        line_base: 0,
+        line_exact: true,
+        conflict: "",
+        told: false,
+        ear: Ear.new(),
         numbered: style.numbers,
         hits: Vec.new<u64>(),
         following: false,
@@ -166,7 +192,7 @@ pub fn App.styled(source: str, name: str, style: Style) -> App {
 pub fn App.show(mut a: App, text: str, cursor: u64, row: u64) {
     let config = config_for(text, a.style)
     a.ed = editor.Editor.new(text, move config)
-    a.syntax = Syntax.new(a.name, text)
+    a.syntax = Syntax.named(a.syntax.named, a.name, text)
     a.ed.set_cursor(cursor)
     let line = line_of(std.bytes.of_str(a.ed.text()).view_of(), a.ed.cursor())
     a.top = if line > row { line - row } else { 0 }
@@ -253,7 +279,7 @@ pub fn App.gutter(a: App) -> u64 {
     if !a.numbered {
         return 0
     }
-    let n = a.ed.line_count()
+    let n = a.ed.line_count() + a.line_base
     let digits: u64 = 1
     while n >= 10 {
         n /= 10
@@ -295,6 +321,20 @@ pub fn App.scroll_to_cursor(mut a: App) {
 
 /// Applies one key.
 pub fn App.handle(mut a: App, key: Key) -> Action {
+    if a.outside {
+        match a.ear.hear(key) {
+            .Not => {},
+            .Listening => return .Continue,
+            .Order(text) => {
+                a.message = ""
+                a.told = false
+                a.obey(text)
+                a.scroll_to_cursor()
+                return .Continue
+            },
+        }
+    }
+    a.told = false
     // Ctrl+W closes too, as in programs with tabs.
     let key: Key = if key is .Ctrl(c) && c == 'w' { .Ctrl('q') } else { key }
     let armed = a.quit_armed
@@ -643,11 +683,11 @@ fn App.submit(mut a: App) {
         // Start at the cursor, or at the start of a selection that is the query.
         let (from, _) = a.ed.selection()
         a.ed.set_cursor(from)
-        if a.ed.find(a.query, true, true) {
+        if a.ed.find(a.query, a.exact, true) {
             a.mode = .ReplaceAsk
         } else {
             a.mode = .Edit
-            a.message = "No match (replace is case-sensitive)"
+            a.message = "No match"
         }
     } else if mode is .ReopenAs | .SaveAs {
         a.mode = .Edit
@@ -774,18 +814,19 @@ fn App.replace_key(mut a: App, key: Key) {
         choice = s.byte(0)
     }
     if choice == 'y' {
-        let _ = a.ed.replace_next(a.query, a.with, true)
+        let _ = a.ed.replace_next(a.query, a.with, a.exact)
         let (from, to) = a.ed.selection()
-        if from == to || a.ed.selected_text() != a.query {
+        let same: bool = if a.exact { a.ed.selected_text() == a.query } else { fold(a.ed.selected_text()) == fold(a.query) }
+        if from == to || !same {
             a.mode = .Edit
             a.message = "No more matches"
         }
     } else if choice == 'n' {
-        if !a.ed.find(a.query, true, true) {
+        if !a.ed.find(a.query, a.exact, true) {
             a.mode = .Edit
         }
     } else if choice == 'a' {
-        let n = a.ed.replace_all(a.query, a.with, true)
+        let n = a.replace_every()
         a.mode = .Edit
         a.message = "Replaced $n"
     }
