@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.0
+
+- Alt+Backspace erases the word before the cursor, as Ctrl+Backspace does.
+
 ## 0.21.0
 
 For Blood 0.0.23. With Blood 0.0.19, use 0.20.0.
