@@ -8,6 +8,7 @@ fn bytes_of(s: str) -> std.bytes.Bytes {
 
 fn show_key(k: Key) -> str {
     match k {
+        .BackWord => "backword",
         .AltMove(up) => if up { "alt:up" } else { "alt:down" },
         .Char(s) => "char:$s",
         .Paste(s) => "paste:$s",
@@ -67,6 +68,7 @@ fn decode_slowly(s: str) -> str {
 
 test "plain and control keys" {
     assert decode("a\r\n\t\x7f") == "char:a;enter;enter;tab;backspace;"
+    assert decode("\x1b\x7fa") == "backword;char:a;"
     assert decode("\x13\x11\x1a\x19\x01\x08") == "ctrl:115;ctrl:113;ctrl:122;ctrl:121;ctrl:97;ctrl:104;"
     assert decode("\x00\x1c") == ""
 }

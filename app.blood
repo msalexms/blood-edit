@@ -421,6 +421,7 @@ fn App.edit_key(mut a: App, key: Key) -> Action {
         .Tab => { let _ = a.ed.indent() },
         .BackTab => { let _ = a.ed.outdent() },
         .Backspace => { let _ = a.ed.backspace() },
+        .BackWord => { let _ = a.ed.delete_word_left() },
         .Delete(ctrl) => {
             if ctrl {
                 let _ = a.ed.delete_word_right()
@@ -603,6 +604,12 @@ fn App.prompt_key(mut a: App, key: Key) {
     match key {
         .Char(s) => a.input = "${a.input}$s",
         .Paste(s) => a.input = "${a.input}${first_line(s)}",
+        .BackWord => {
+            let word = a.input.trim_end()
+            let end: u64 = 0
+            for i in 0..word.len() { if word.byte(i) == ' ' { end = i + 1 } }
+            a.input = word[0..end].clone()
+        },
         .Backspace => {
             let len = a.input.len()
             if len > 0 {

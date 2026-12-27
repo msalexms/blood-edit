@@ -94,6 +94,7 @@ A file that already indents with tabs gets tabs whatever the options say. The pa
 | Ctrl+T in a list | With `--lists`, keep the list as a file of its own |
 | Ctrl+Left, Ctrl+Right, Ctrl+Home, Ctrl+End | Word and document movement |
 | Delete, Ctrl+Delete | Delete a character or a word forward |
+| Alt+Backspace | Delete the word before |
 
 ## Mouse
 

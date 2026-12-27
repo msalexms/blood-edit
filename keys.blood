@@ -37,6 +37,8 @@ pub enum Key {
     Tab
     BackTab
     Backspace
+    /// Alt with Backspace: the word before.
+    BackWord
     /// Delete; `true` with Ctrl.
     Delete(bool)
     Escape
@@ -145,7 +147,10 @@ fn decode_escape(b: [u8]) -> Step {
         }
         return step(3, cursor_key(b[2], false, false))
     }
-    if c < 32u8 || c == 127u8 {
+    if c == 127u8 {
+        return step(2, .Some(Key.BackWord))
+    }
+    if c < 32u8 {
         return step(1, .Some(Key.Escape))
     }
     // Alt with a key: not bound, so both are swallowed.
