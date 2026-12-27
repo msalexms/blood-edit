@@ -36,12 +36,13 @@ blood build edit.main -o edit      # edit.exe on Windows
 | --- | --- |
 | `+LINE` | Opens on that line |
 | `--spaces=N` | Indents with N spaces, from 1 to 16; 4 when nothing is said |
-| `--tabs` | Indents with tabs |
+| `--tabs`, `--tabs=N` | Indents with tabs, N columns wide, from 1 to 16; 4 when nothing is said |
+| `--syntax=NAME` | The language, such as `Rust`, whatever the file is called |
 | `--no-indent` | Enter doesn't keep the indentation |
 | `--wrap` | Long lines go on in the next row |
 | `--trim` | Saving drops the spaces and tabs at the end of each line |
 | `--final-newline` | Saving ends the text with a line break |
-| `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins, and files over 10 MB have none |
+| `--positions=FILE` | Opens each file on the line where it was left, kept in `FILE` for the last 300. `+LINE` wins |
 | `--sync=FILE` | Editors started with the same `FILE` can move together by time: F6 |
 | `--mirror=FILE`, `--view=FILE` | Two editors on the same file: the one with `--view` shows, read-only, what the one with `--mirror` has, also before it is saved, and closes with it. `FILE` must be the same for both, and one that doesn't exist: the text is there while there is a view, readable only by the user. A program that shows it can also change it: see [below](#changes-from-outside) |
 | `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language, the encoding and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
@@ -110,9 +111,27 @@ A program around the editor that shows the text of `--mirror=FILE` in its own wa
 
 ## A bar outside
 
-With `--outside` the title of the terminal is the name of the file and then three parts, each after `␟`: the pieces of the left of the bar, those of the right and what is being asked. Each piece comes after `␞` and starts with a letter that says what it is: `P` place, `X` selected, `R` read-only, `L` live, `B` bookmarks, `M` modified, `N` note, `O` origin, `K` keep, `Z` size, `I` indentation, `W` wrap, `G` language, `E` encoding and `C` line ending. The question is its letter and what is typed: `F` find, `R` replace, `W` with, `A` ask, `G` go to, `L` lines, `O` reopen, `S` save with an encoding and `B` go to a byte.
+With `--outside` the title of the terminal is the name of the file and then three parts, each after `␟`: the pieces of the left of the bar, those of the right and what is being asked. Each piece comes after `␞` and starts with a letter that says what it is: `P` place, `X` selected, `R` read-only, `L` live, `B` bookmarks, `M` modified, `N` note, `O` origin, `K` keep, `Z` size, `I` indentation, `W` wrap, `G` language, `E` encoding and `C` line ending. The question is its letter and what is typed: `F` find, `R` replace, `W` with, `A` ask, `G` go to, `L` lines, `O` reopen, `S` save with an encoding and `B` go to a byte. On the left there can also be `V`, with the first and last byte of the part of a big file, its size, the first row on the screen, how many fit and how many there are; `F`, the first line in sight of a Markdown without line numbers; `Q`, that the file changed on disk; and `T`, something told for a moment.
 
 The program answers with keys: the same ones as in the editor. While looking for a text, Ctrl+E tells capitals from small letters, Ctrl+H goes to replace and back, Ctrl+L lists the lines and Ctrl+A replaces every match.
+
+It can also give orders: Ctrl+Shift+F12, the order and Enter.
+
+| Order | Does |
+| --- | --- |
+| `wrap=1`, `numbers=1`, `map=1`, `indent=1` | Turns each one on, or off with `0` |
+| `tint=RRGGBB` | The colour behind the line of the cursor, or none |
+| `spaces=N`, `tabs=N` | What a level is |
+| `saving=tn` | On saving, `t` drops the blanks at the end of the lines and `n` ends with a line break |
+| `syntax=NAME` | The language, or `auto` for that of the file |
+| `open=NAME`, `save=NAME` | Reads the file again, or saves it, in an encoding |
+| `at=BYTE`, `top=LINE`, `earlier`, `later` | Goes to a part of a big file |
+| `reload`, `overwrite`, `dismiss` | What to do with a file that changed on disk |
+| `text` | Shows as text a file that opened as bytes |
+
+## Files that come in pieces
+
+A big file of another computer doesn't have to be brought whole. The program around the editor makes a folder `PATH.far` beside an empty file `PATH`, and brings what the editor asks for in pieces of 256 KB. What each file of the folder is for is at the start of [far.blood](far.blood).
 
 ## Colours
 
@@ -138,7 +157,6 @@ When stdin is not a terminal, it is left as it is and the bytes are read as type
 
 - A list of lines stops at 10,000. Following looks at the file size about once a second, so a change that keeps the size is not seen.
 - One file, one cursor, no split views.
-- Tabs are 4 columns wide.
 - Widths are per character, not per grapheme cluster: emoji joined with skin tones or zero-width joiners may put the cursor off on their line. Zero-width joiners are shown as `�`.
 - Highlighting is a line scanner, not a parser, so it is approximate. Lines over 20,000 bytes are shown without colours. The language is picked when the file is opened.
 - Bookmarks are not saved, and files over 10 MB have none.

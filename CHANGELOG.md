@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.0
+
+For Blood 0.0.23. With Blood 0.0.19, use 0.20.0.
+
+- With `--outside`, the program around the editor can give it orders: wrap, indentation, language, encodings, how it is saved, a part of a big file, and reading again or writing over a file that changed.
+- With `--outside`, a file that changed on disk since it was opened is a question with its own letter, and what is told for a moment has another.
+- A file of another computer, too big to bring whole, is edited in pieces that the program around the editor brings.
+- `--tabs=N`: a level is a tab of N columns. `--syntax=NAME`: the language, whatever the file is called.
+- Line numbers in a big file, also after going to a part of it.
+- `--positions` works with files over 10 MB too.
+
 ## 0.20.1
 
 For Blood 0.0.23. It does the same as 0.20.0, which is the one for Blood 0.0.19.
