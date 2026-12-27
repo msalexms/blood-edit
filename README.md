@@ -48,6 +48,7 @@ blood build edit.main -o edit      # edit.exe on Windows
 | `--bar` | One quiet row at the foot instead of the status and the keys, for an editor inside of another program: the place, the selection, the bookmarks, the indentation, the wrap, the language, the encoding and the line ending. A press on the wrap or the bookmarks works. The title of the terminal is then the name of the file, after `●` with changes to save or `▶` while it is followed |
 | `--outside` | As `--bar`, but all the rows are text: the bar, and what is asked to find, replace or go to, go after the title of the terminal for the program around the editor to draw them. See [below](#a-bar-outside) |
 | `--rule-color=RRGGBB` | A line of that colour between the numbers and the text |
+| `--code-colors=RRGGBB,…` | Twelve colours: comments, strings, numbers, keywords, functions, types, keys, signs, headings, errors, warnings and what went well; without it, those of the terminal |
 | `--mark-color=RRGGBB` | The colour behind what is selected, which then keeps its own colours; without it, it is reversed |
 | `--accent=RRGGBB` | The colour of the bytes that are not letters in the view of the bytes |
 | `--origin=TEXT`, `--origin-color=RRGGBB` | What the bar says about where the file is from |
@@ -136,7 +137,7 @@ A big file of another computer doesn't have to be brought whole. The program aro
 
 ## Colours
 
-Code is highlighted according to the file name, or else its first lines; `.txt`, `.text`, `.csv` and `.tsv` stay plain. Only the terminal's own 16 colours are used, so they follow its theme. Selected text is shown reversed and without colour, or over `--mark-color`. Multi-line comments and strings are followed from the top of the file; an edit recomputes only from the changed line to the bottom of the screen.
+Code is highlighted according to the file name, or else its first lines; `.txt`, `.text`, `.csv` and `.tsv` stay plain. Only the terminal's own 16 colours are used, so they follow its theme, unless `--code-colors` gives others. Selected text is shown reversed and without colour, or over `--mark-color`. Multi-line comments and strings are followed from the top of the file; an edit recomputes only from the changed line to the bottom of the screen.
 
 ## Files
 

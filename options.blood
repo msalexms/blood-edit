@@ -1,6 +1,15 @@
 /// What the command line asks for.
 namespace edit
 
+/// Of comments, strings, numbers, keywords, functions, types, keys, signs, headings, errors, warnings
+/// and what went well.
+pub const INKS: u64 = 12
+
+@derive(Copy, std.Eq)
+pub struct Inks {
+    all: [u32; 12]
+}
+
 /// How a file is indented and shown.
 @derive(Copy, std.Eq)
 pub struct Style {
@@ -17,6 +26,8 @@ pub struct Style {
     rule: Option<u32> = .None
     /// Red, green and blue behind what is selected, that keeps its colours; reversed without it.
     mark: Option<u32> = .None
+    /// Red, green and blue of each kind of word; those of the terminal without it.
+    inks: Option<Inks> = .None
     /// Red, green and blue of the bytes that are not letters.
     accent: Option<u32> = .None
     /// `spaces` counts whatever the file has, as the program around the editor says what it wants.
@@ -115,6 +126,9 @@ pub fn parse_options(args: [str]) -> Option<Options> {
         } else if arg.starts_with("--accent=") {
             let .Some(c) = colour(arg, 9) else { return .None }
             o.style.accent = .Some(c)
+        } else if arg.starts_with("--code-colors=") {
+            let .Some(all) = inks_of(arg[14..arg.len()]) else { return .None }
+            o.style.inks = .Some(all)
         } else if arg.starts_with("--origin=") {
             o.origin = arg[9..arg.len()].clone()
         } else if arg.starts_with("--origin-color=") {
@@ -143,6 +157,19 @@ pub fn parse_options(args: [str]) -> Option<Options> {
         }
     }
     .Some(o)
+}
+
+/// Twelve colours of six hexadecimal digits with commas between them.
+fn inks_of(text: str) -> Option<Inks> {
+    let all: [u32; 12] = [0; 12]
+    let n: u64 = 0
+    for part in text.split(",") {
+        let .Some(c) = colour(part, 0) else { return .None }
+        if n == INKS { return .None }
+        all[n] = c
+        n += 1
+    }
+    if n == INKS { .Some(Inks { all }) } else { .None }
 }
 
 /// Six hexadecimal digits.

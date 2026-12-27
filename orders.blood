@@ -36,8 +36,8 @@ pub fn Ear.hear(mut e: Ear, key: Key) -> Heard {
 }
 
 /// Does `order`, a name and after `=` what it takes: `wrap` and `indent` with 1 or 0; `saving` with
-/// `t` to drop the blanks at the end of the lines and `n` to end with a line break; `numbers` and `map` with 1 or 0 and `tint` with
-/// `RRGGBB` or nothing; `spaces` and `tabs` with the columns of a level; `syntax` with the name of a language, `auto` for
+/// `t` to drop the blanks at the end of the lines and `n` to end with a line break; `numbers` and `map` with 1 or 0 and `tint`, `rule` and
+/// `mark` with `RRGGBB` or nothing; `colors` as `--code-colors`; `spaces` and `tabs` with the columns of a level; `syntax` with the name of a language, `auto` for
 /// that of the file; `open` and `save` with the title of an encoding; `at` with a byte and `top` with a
 /// line of a big file. Alone: `reload`, `overwrite`, `dismiss`, `earlier`, `later`.
 fn App.obey(mut a: App, order: str) {
@@ -69,6 +69,9 @@ fn App.obey(mut a: App, order: str) {
         },
         "map" => a.style.map = on,
         "tint" => a.style.tint = colour(value, 0),
+        "rule" => a.style.rule = colour(value, 0),
+        "mark" => a.style.mark = colour(value, 0),
+        "colors" => a.style.inks = inks_of(value),
         "syntax" => a.syntax = Syntax.named(value, a.name, a.ed.text()),
         "saving" => a.want = .Saving(value.contains("t"), value.contains("n")),
         "open" | "save" => a.want = .Recode(value, order.starts_with("save")),

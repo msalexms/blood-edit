@@ -51,9 +51,9 @@ pub fn render_rows(a: App) -> Vec<str> {
                 part = std.num.min(part, parts.len() - 1)
                 let from = column_of(text, at, parts[part])
                 next = part + 1 < parts.len()
-                push_line(mut out, text, at, end, spans, from, if next { column_of(text, at, parts[part + 1]) - from } else { width + 1 }, sel_from, sel_to, a.style.mark, tint)
+                push_line(mut out, text, at, end, spans, from, if next { column_of(text, at, parts[part + 1]) - from } else { width + 1 }, sel_from, sel_to, a.style.mark, tint, a.style.inks)
             } else {
-                push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to, a.style.mark, tint)
+                push_line(mut out, text, at, end, spans, a.left, width, sel_from, sel_to, a.style.mark, tint, a.style.inks)
             }
             if !tint.is_empty() {
                 out.push_str("\x1b[49m")
@@ -114,7 +114,7 @@ fn tint_of(tint: Option<u32>) -> str {
 /// Columns `left..left + width` of the line `from..to`, coloured by `spans` (offsets within
 /// the line), with the selection over `mark`, or reversed and uncoloured without it. `tint` is the
 /// code of what is behind the rest.
-fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec<highlight.Span>, left: u64, width: u64, sel_from: u64, sel_to: u64, mark: Option<u32>, tint: str) {
+fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec<highlight.Span>, left: u64, width: u64, sel_from: u64, sel_to: u64, mark: Option<u32>, tint: str, inks: Option<Inks>) {
     let on: str = if mark is .Some(_) { tint_of(mark) } else { REVERSE }
     let off: str = if mark is .None { REVERSE_OFF } else if tint.is_empty() { "\x1b[49m" } else { tint.clone() }
     let at = from
@@ -130,9 +130,16 @@ fn push_line(mut out: std.bytes.Bytes, text: str, from: u64, to: u64, spans: Vec
             while span < spans.len() && spans[span].end <= at - from {
                 span += 1
             }
-            let colour = if (!selected || mark is .Some(_)) && span < spans.len() { colour_of(spans[span].kind) } else { NO_COLOUR }
+            let shown = (!selected || mark is .Some(_)) && span < spans.len()
+            // With colours of its own, the place of the one it has.
+            let colour: u8 = if !shown { NO_COLOUR } else if inks is .None { colour_of(spans[span].kind) } else if ink_of(spans[span].kind) == 0 { NO_COLOUR } else { ink_of(spans[span].kind) }
             if colour != ink {
-                push_colour(mut out, colour)
+                if inks is .Some(own) && colour != NO_COLOUR {
+                    let c = own.all[colour.to_u64() - 1]
+                    out.push_str("\x1b[38;2;${c >> 16};${(c >> 8) & 255};${c & 255}m")
+                } else {
+                    push_colour(mut out, colour)
+                }
                 ink = colour
             }
             if selected != lit {

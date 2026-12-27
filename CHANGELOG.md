@@ -2,6 +2,7 @@
 
 ## 0.22.0
 
+- `--code-colors`: the colours of each kind of word, for a program whose theme has its own. It can change them, and those of the selection, while the file is open.
 - Alt+Backspace erases the word before the cursor, as Ctrl+Backspace does.
 
 ## 0.21.0

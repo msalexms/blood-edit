@@ -89,3 +89,21 @@ test "a file that changed on both sides asks which to keep" {
         assert a.ed.text() == "one and more\n" && !a.ed.is_dirty()
     }
 }
+
+test "code has the colours that the program around it asks for" {
+    let all: str = "010203,040506,070809,0a0b0c,0d0e0f,101112,131415,161718,191a1b,1c1d1e,1f2021,222324"
+    assert parse_options(["--code-colors=$all", "a.py"]) is .Some(o) && o.style.inks is .Some(_)
+    assert parse_options(["--code-colors=010203", "a.py"]) is .None
+    assert parse_options(["--code-colors=$all,010203", "a.py"]) is .None
+    assert inks_of("$all").unwrap_or(Inks { all: [0; 12] }).all[3] == 0x0a0b0c
+}
+
+test "a word of the language is drawn in its colour" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs } {
+        let a = App.styled("return 1\n", "a.py", Style.default())
+        a.resize(60, 8)
+        assert !render(a).contains("38;2;")
+        a.obey("colors=010203,040506,070809,0a0b0c,0d0e0f,101112,131415,161718,191a1b,1c1d1e,1f2021,222324")
+        assert render(a).contains("\x1b[38;2;10;11;12m") && render(a).contains("\x1b[38;2;7;8;9m")
+    }
+}

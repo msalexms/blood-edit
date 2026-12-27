@@ -26,6 +26,25 @@ pub fn colour_of(kind: highlight.Kind) -> u8 {
     }
 }
 
+/// The place of a kind in [[edit.Inks]] plus one; 0 for plain text.
+fn ink_of(kind: highlight.Kind) -> u8 {
+    match kind {
+        .Text => 0,
+        .Comment => 1,
+        .String => 2,
+        .Number => 3,
+        .Keyword => 4,
+        .Func => 5,
+        .Type => 6,
+        .Key => 7,
+        .Punct => 8,
+        .Heading => 9,
+        .Error => 10,
+        .Warn => 11,
+        .Ok => 12,
+    }
+}
+
 /// Where a line starts and the highlighting state before it.
 @derive(Copy)
 pub struct LineMark {
