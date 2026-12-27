@@ -83,6 +83,14 @@ test "a question takes the place of the bar" {
     assert row == 6
 }
 
+test "outside, a Markdown without numbers says its first line" {
+    let a = barred("# a\n\nb\n", "a.md", 40)
+    a.outside = true
+    assert !outside_text(a).contains("${CUT}F1")
+    a.numbered = false
+    assert outside_text(a).starts_with("$PART${CUT}F1${CUT}PLn 1, Col 1")
+}
+
 test "outside, the grid is all text and the title carries the bar and the question" {
     let a = barred("One one\ntwo", "a.rs", 40)
     a.outside = true

@@ -38,6 +38,8 @@ fn chips(a: App) -> (Vec<Chip>, Vec<Chip>) {
         // fit and how many there are.
         left.push(Chip { text: "${p.0} ${p.1} ${p.2} ${a.top} ${a.text_rows()} ${a.ed.line_count()}", colour: QUIET, kind: "V" })
     }
+    // Without the numbers there is no telling where a document is, to show it as it looks there.
+    if a.outside && !a.numbered && language_name(a.syntax.lang) == "Markdown" { left.push(Chip { text: "${a.top + 1}", colour: QUIET, kind: "F" }) }
     if a.outside && !a.conflict.is_empty() { left.push(Chip { text: a.conflict.clone(), colour: YELLOW, kind: "Q" }) }
     if a.place.is_empty() || (a.outside && a.hits.is_empty()) {
         let (line, column) = position(text, bytes.view_of(), a.ed.cursor())
@@ -90,7 +92,8 @@ const COUNTED_MAX: u64 = 4194304
 /// the left, those of the right and the question, each part after [[PART]] and each piece after a
 /// [[CUT]]. The first letter of a piece says what it is: `P`lace, `X` selected, `R`ead-only, `L`ive,
 /// `B`ookmarks, `M`odified, `N`ote, `O`rigin, `K`eep, `Z` size, `I`ndent, `W`rap, lan`G`uage,
-/// `E`ncoding, `C` line ending, the `V`iew of a big file, the `Q`uestion of a file that changed on both
+/// `E`ncoding, `C` line ending, the `V`iew of a big file, the `F`irst line in
+/// sight of a Markdown without numbers, the `Q`uestion of a file that changed on both
 /// sides and what is `T`old for a moment. A question is its letter and what is typed: `F`ind, `R`eplace,
 /// `W`ith, `A`sk, `G`o to, `L`ines, re`O`pen and `S`ave with an encoding, or go to the byte `B`;
 /// then what helps to answer it, and `=` when capitals count.
