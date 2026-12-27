@@ -1,9 +1,9 @@
 namespace edit
 
-fn order(mut v: View, mut a: App, text: str) needs { std.sys.Fs } { feed(mut v, mut a, "\x1b[24;6~$text\r") }
+fn order(mut v: View, mut a: App, text: str) needs { std.sys.Clock, std.sys.Fs } { feed(mut v, mut a, "\x1b[24;6~$text\r") }
 
 test "orders change the editor and leave alone what is being typed" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs } {
         let a = App.styled("\tone = 1\n\ttwo = 2\n", "a.zzz", Style { exact: true, spaces: 2, ..Style.default() })
         a.outside = true
         a.resize(60, 8)

@@ -41,7 +41,7 @@ pub enum HexAction {
 }
 
 /// The start of `path`, `None` when it can't be read.
-pub fn HexView.open(path: str) -> Option<HexView> needs { std.sys.Fs } {
+pub fn HexView.open(path: str) -> Option<HexView> needs { std.sys.Fs, std.sys.Clock } {
     let total = size_of(path)
     let bytes = Vec.new<u8>()
     while bytes.len() < std.num.min(total, HEX_MAX) {

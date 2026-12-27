@@ -1,0 +1,101 @@
+/// Files of another computer that are too big to bring whole. The program around the editor brings
+/// them in pieces, and both talk through the folder `<path>.far`, beside a file that stands for it:
+///
+/// - `size` has the bytes of the file and a number that changes with it.
+/// - `want` is written by the editor: the first piece it needs and how many. The other one takes it
+///   away and leaves each piece as a file called by its number, or `bad` when it can't.
+/// - To save, the editor leaves `old`, what the file has to have still, and `data`, what goes in its
+///   place, and then `save`, with where. The other one answers in `saved`: `ok` and the new size, or
+///   why not.
+/// - `gone` says that there will be no more: the connection ended.
+namespace edit
+
+/// The bytes of a piece.
+const FAR_PIECE: u64 = 262144
+/// How long a piece is waited for. While others keep coming it starts over.
+const FAR_WAIT_NS: u64 = 20000000000
+/// How long a save is waited for: when its length changes, what comes after has to move.
+const FAR_SAVE_NS: u64 = 1800000000000
+/// A request that nobody took by then is written again: another editor may have written its own.
+const FAR_AGAIN_NS: u64 = 500000000
+
+fn far_text(path: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text(path)? } catch { _ => "" } }
+
+/// The size of `path` and its mark, when it is one of those.
+fn far_size(path: str) -> Option<(u64, i64)> needs { std.sys.Fs } {
+    let text = far_text("$path.far/size")
+    if !text.ends_with("\n") { return .None }
+    let words = text.trim().split(" ")
+    if words.len() != 2 { return .None }
+    try { .Some((std.num.parse_u64(words[0])?, std.num.parse_u64(words[1])?.to_i64())) } catch { _ => .None }
+}
+
+/// Up to `len` bytes from `at`. With `wait` it waits for those that aren't here; without it they are
+/// asked for, and nothing is given until the next time.
+fn far_read(path: str, at: u64, len: u64, wait: bool) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(size) = far_size(path) else { return [] }
+    if at >= size.0 || len == 0 { return [] }
+    let end = std.num.min(at + len, size.0)
+    let out = std.bytes.Bytes.with_capacity(end - at)
+    let piece = at / FAR_PIECE
+    let last = (end - 1) / FAR_PIECE
+    let since = std.sys.Clock.now()
+    let asked: u64 = 0
+    while piece <= last {
+        let from = if out.is_empty() { at - piece * FAR_PIECE } else { 0 }
+        let to = std.num.min(end - piece * FAR_PIECE, FAR_PIECE)
+        let some = std.bytes.Bytes.new()
+        try {
+            let fd = std.sys.Fs.open("$path.far/$piece", std.sys.OpenHow.Read)?
+            let _ = try { std.sys.Fs.read_at(fd, from, to - from, mut some)? } catch { _ => 0 }
+            std.sys.Fs.close(move fd)?
+        } catch { _ => {} }
+        if some.len() == to - from {
+            out.push_bytes(some.view_of())
+            piece += 1
+            since = std.sys.Clock.now()
+            continue
+        }
+        let now = std.sys.Clock.now()
+        if now >= asked + FAR_AGAIN_NS {
+            asked = now
+            if !far_ask(path, piece, last - piece + 1) { return [] }
+        }
+        if !wait || now > since + FAR_WAIT_NS { return [] }
+        if far_refused(path) { return [] }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    out.into_vec()
+}
+
+/// Asks for pieces, unless there is something asked for already.
+fn far_ask(path: str, piece: u64, count: u64) -> bool needs { std.sys.Fs } {
+    try {
+        if !std.sys.Fs.exists("$path.far/want")? { std.sys.Fs.write("$path.far/want", std.bytes.of_str("$piece $count\n"))? }
+        true
+    } catch { _ => false }
+}
+
+fn far_refused(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists("$path.far/bad")? || std.sys.Fs.exists("$path.far/gone")? } catch { _ => true } }
+
+/// Puts `data` in the place of `old`, which is at `start`. The new size, or why not.
+fn far_splice(path: str, start: u64, old: [u8], data: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let dir = "$path.far"
+    if try { std.sys.Fs.exists("$dir/gone")? } catch { _ => false } { fail Refused { why: "Not saved: the connection to the server ended" } }
+    try {
+        if std.sys.Fs.exists("$dir/saved")? { std.sys.Fs.remove("$dir/saved")? }
+        std.sys.Fs.write("$dir/old", std.slice.to_vec(old))?
+        std.sys.Fs.write("$dir/data", std.slice.to_vec(data))?
+        std.sys.Fs.write("$dir/save", std.bytes.of_str("$start\n"))?
+    } catch { std.sys.IoError { kind, .. } => fail Refused { why: "cannot save: $kind" } }
+    let since = std.sys.Clock.now()
+    loop {
+        let said = far_text("$dir/saved")
+        if said.ends_with("\n") {
+            if said.starts_with("ok ") { try { return std.num.parse_u64(said[3..said.len()].trim())? } catch { _ => {} } }
+            fail Refused { why: said.trim().clone() }
+        }
+        if std.sys.Clock.now() > since + FAR_SAVE_NS || far_size(path).is_none() { fail Refused { why: "Not saved: the server doesn't answer" } }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}

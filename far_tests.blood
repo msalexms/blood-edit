@@ -1,0 +1,31 @@
+namespace edit
+
+priv fn put_far(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+test "a far file is read from its pieces, and those that aren't here are asked for" {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.with_prefix("edit-far")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/big.log"
+        put_far(path, "")?
+        assert size_of(path) == 0 && big_size(path).is_none() && read_piece(path, 0, 10).is_empty()
+        std.sys.Fs.make_dir_all("$path.far")?
+        put_far("$path.far/size", "10000000 7\n")?
+        assert stamp_of(path) == (10000000, 7) && big_size(path) == .Some(10000000)
+        let one: str = ""
+        while one.len() < FAR_PIECE { one.push("0123456789abcde\n") }
+        put_far("$path.far/2", one)?
+        put_far("$path.far/3", one)?
+        // Across two pieces.
+        let got = read_piece(path, FAR_PIECE * 3 - 4, 8)
+        assert std.text.from_utf8_lossy(got.view_of()) == "cde\n0123"
+        // Not here: it is asked for, and nothing is given.
+        assert far_read(path, FAR_PIECE * 3 + 5, FAR_PIECE * 2, false).is_empty()
+        assert std.sys.Fs.read_text("$path.far/want")? == "4 2\n"
+        // It can't be brought.
+        put_far("$path.far/bad", "")?
+        assert read_piece(path, 0, 10).is_empty()
+        // Past the end there is nothing.
+        assert read_piece(path, 10000000, 10).is_empty()
+    }
+}

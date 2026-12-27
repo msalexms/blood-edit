@@ -41,7 +41,7 @@ test "rows as a table" {
 }
 
 test "F4 shows the table and goes to a row" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs } {
         let a = App.new("a,b\n1,2\n3,4\n", "t.csv")
         a.resize(60, 8)
         let v = View.new("t.csv", .None)

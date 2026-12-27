@@ -5,13 +5,13 @@ fn small_log(minute: str) -> str {
 }
 
 /// Types `s` in one editor, as the program does.
-fn lead_with(mut s: Sync, mut v: View, mut a: App, keys: str) needs { std.sys.Fs } {
+fn lead_with(mut s: Sync, mut v: View, mut a: App, keys: str) needs { std.sys.Clock, std.sys.Fs } {
     feed(mut v, mut a, keys)
     s.lead(a)
 }
 
 test "two logs move together by time" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
         let file = "$dir/blood-edit-sync-test.txt"
         defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }
@@ -44,7 +44,7 @@ test "two logs move together by time" {
 }
 
 test "logs whose lines have other times" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
         let file = "$dir/blood-edit-sync-test-2.txt"
         defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }
@@ -68,7 +68,7 @@ test "logs whose lines have other times" {
 }
 
 test "without a file to share it says how" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs } {
         let (a, s) = (App.new("x", "a.log"), Sync.new(""))
         s.toggle(mut a)
         assert !s.on && a.message.contains("--sync=FILE")
@@ -76,7 +76,7 @@ test "without a file to share it says how" {
 }
 
 test "a log with wrapped lines scrolls to where it is taken" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
         let file = "$dir/blood-edit-sync-test-3.txt"
         defer { try { std.sys.Fs.remove(file)? } catch { _ => {} } }

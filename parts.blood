@@ -37,7 +37,7 @@ pub fn splice(path: str, start: u64, old: u64, data: [u8]) -> u64 needs { std.sy
 }
 
 /// Saves the part of a big file that is on hand.
-pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs } {
+pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs, std.sys.Clock } {
     if v.under.is_some() || app.read_only {
         app.message = "Read only"
         return
@@ -56,7 +56,7 @@ pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs 
     let data = std.bytes.of_str(text)
     try {
         let start = b.start
-        let total = splice(std.sys.Fs.resolve(v.path)?, start, b.raw.len(), data.view_of())?
+        let total = if far_size(v.path).is_some() { far_splice(v.path, start, b.raw.view_of(), data.view_of())? } else { splice(std.sys.Fs.resolve(v.path)?, start, b.raw.len(), data.view_of())? }
         v.big = .Some(Big { total, start, end: start + data.len(), lines: line_starts(data.view_of(), start), raw: data.clone() })
         // What comes after may have moved.
         let kept: Vec<(u64, u64)> = []
@@ -67,6 +67,7 @@ pub fn View.save_part(mut v: View, mut app: App, trim: bool) needs { std.sys.Fs 
         app.message = "Saved"
     } catch {
         std.sys.IoError { kind, .. } => app.message = "cannot save: $kind",
+        Refused { why } => app.message = why.clone(),
     }
 }
 

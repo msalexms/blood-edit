@@ -19,7 +19,7 @@ pub fn Sync.new(file: str) -> Sync {
 }
 
 /// Starts or stops it, in every editor that shares the file.
-pub fn Sync.toggle(mut s: Sync, mut app: App) needs { std.sys.Fs } {
+pub fn Sync.toggle(mut s: Sync, mut app: App) needs { std.sys.Clock, std.sys.Fs } {
     if s.file.is_empty() {
         app.message = "To move several logs together, start the editors with --sync=FILE"
         return
@@ -31,7 +31,7 @@ pub fn Sync.toggle(mut s: Sync, mut app: App) needs { std.sys.Fs } {
 }
 
 /// After a key: tells the others where this one is, if it moved to another moment.
-pub fn Sync.lead(mut s: Sync, app: App) needs { std.sys.Fs } {
+pub fn Sync.lead(mut s: Sync, app: App) needs { std.sys.Clock, std.sys.Fs } {
     if !s.on {
         return
     }
@@ -44,7 +44,7 @@ pub fn Sync.lead(mut s: Sync, app: App) needs { std.sys.Fs } {
 }
 
 /// While nothing is typed: goes where another editor went. Whether the screen changed.
-pub fn Sync.obey(mut s: Sync, mut view: View, mut app: App) -> bool needs { std.sys.Fs } {
+pub fn Sync.obey(mut s: Sync, mut view: View, mut app: App) -> bool needs { std.sys.Clock, std.sys.Fs } {
     if s.file.is_empty() {
         return false
     }
@@ -73,7 +73,7 @@ pub fn Sync.obey(mut s: Sync, mut view: View, mut app: App) -> bool needs { std.
     true
 }
 
-fn Sync.tell(mut s: Sync, said: str) needs { std.sys.Fs } {
+fn Sync.tell(mut s: Sync, said: str) needs { std.sys.Clock, std.sys.Fs } {
     s.last = said.clone()
     try { write_with_mode(s.file, std.bytes.of_str(said).view_of(), if std.os.target() is .Windows { 0 } else { 0o600 })? } catch { _ => {} }
 }

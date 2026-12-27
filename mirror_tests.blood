@@ -1,7 +1,7 @@
 namespace edit
 
 test "a second editor shows the text before it is saved, and closes with the first" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         let dir = std.sys.Env.var_non_empty("TMPDIR") ?? std.sys.Env.var_non_empty("TEMP") ?? "."
         let file = "$dir/blood-edit-mirror-test.txt"
         try { std.sys.Fs.remove(file)? } catch { _ => {} }

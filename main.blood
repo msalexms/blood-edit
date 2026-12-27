@@ -22,7 +22,7 @@ fn say(s: str) needs { std.sys.Stdio } {
 
 /// Saves, also without changes: whoever takes the file from here to another place may have to be
 /// told twice. Asks for a second Ctrl+S when the file changed on disk meanwhile.
-fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs } {
+fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Clock, std.sys.Fs } {
     try {
         if !overwrite && doc.changed_outside()? {
             if app.outside {
@@ -59,7 +59,7 @@ fn save(mut app: App, mut doc: Document, mut overwrite: bool) needs { std.sys.Fs
 }
 
 /// Reads the file again in another encoding, or writes it.
-fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_it: bool) needs { std.sys.Fs } {
+fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_it: bool) needs { std.sys.Clock, std.sys.Fs } {
     let .Some(to) = encoding_of(name) else {
         app.message = "That encoding isn't known. Up and Down go through those that are"
         return
@@ -89,7 +89,7 @@ fn recode(mut app: App, mut doc: Document, mut overwrite: bool, name: str, save_
 }
 
 /// Reads the file again as it is now, without the changes that there were.
-fn reload(mut app: App, mut view: View, mut doc: Document) needs { std.sys.Fs } {
+fn reload(mut app: App, mut view: View, mut doc: Document) needs { std.sys.Clock, std.sys.Fs } {
     app.conflict = ""
     if view.big is .Some(b) {
         view.load_from(mut app, b.start, false)
@@ -118,7 +118,7 @@ enum Left {
 }
 
 /// Shows the bytes of the file until Escape, or until the program is left.
-fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, outside: bool) -> Left needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, outside: bool) -> Left needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let .Some(h) = HexView.open(path) else { return .Back }
     h.bar = bar
     h.outside = outside
@@ -170,7 +170,7 @@ fn show_bytes(mut screen: console.Console, path: str, style: Style, bar: bool, o
 }
 
 /// Applies `keys`; true when one of them quits.
-fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bool, mut sync: Sync, keys: Vec<Key>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bool, mut sync: Sync, keys: Vec<Key>) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     for key in keys {
         if key is .F(6, false, false) {
             sync.toggle(mut app)
@@ -212,6 +212,11 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
         }
         view.serve(mut app)
         if action == .Save && view.big is .Some(_) {
+            if far_size(view.path).is_some() && app.ed.is_dirty() {
+                app.message = "Saving\u{2026}"
+                say(render(app))
+                app.message = ""
+            }
             view.save_part(mut app, doc.trim)
         } else if action == .Save {
             save(mut app, mut doc, mut overwrite)
@@ -228,7 +233,7 @@ fn apply_keys(mut app: App, mut view: View, mut doc: Document, mut overwrite: bo
 }
 
 /// Where the file is being read, for the next time. `places` is empty when it is not kept.
-fn keep_place(places: str, path: str, app: App, mut kept: u64) needs { std.sys.Fs } {
+fn keep_place(places: str, path: str, app: App, mut kept: u64) needs { std.sys.Clock, std.sys.Fs } {
     let line = line_of(std.bytes.of_str(app.ed.text()).view_of(), app.ed.cursor()) + 1 + app.line_base
     if !app.line_exact { return }
     if !places.is_empty() && line != kept {
@@ -238,7 +243,7 @@ fn keep_place(places: str, path: str, app: App, mut kept: u64) needs { std.sys.F
 }
 
 /// Runs until Ctrl+Q or the end of input. False when input ended with unsaved changes.
-fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Document, mut sync: Sync, mut mirror: Mirror, places: str) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn run(mut screen: console.Console, mut app: App, mut view: View, mut doc: Document, mut sync: Sync, mut mirror: Mirror, places: str) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let decoder = Decoder.new()
     let chunk = std.bytes.Bytes.new()
     let overwrite = false
@@ -322,7 +327,7 @@ fn leaves(keys: Vec<Key>) -> bool {
 }
 
 /// Nothing but the name of the file until it is closed. The file is not read.
-fn keep_blank(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn keep_blank(path: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     if !(try { std.sys.Fs.exists(path)? } catch { _ => false }) {
         complain("$path: not found")
         return 1
@@ -357,7 +362,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, console.ConsoleSys } { edit_file() }
 }
 
-fn edit_file() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
+fn edit_file() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Tty, std.sys.Poll, console.ConsoleSys } {
     let args = std.os.args()
     let .Some(options) = parse_options(args.view_of()) else {
         complain("usage: edit [+LINE] [--spaces=N] [--tabs] [--no-indent] [--no-numbers] [--no-map] [--line-color=RRGGBB] [--wrap] [--trim] [--final-newline] [--positions=FILE] [--sync=FILE] [--mirror=FILE | --view=FILE] [--bar | --outside] [--rule-color=RRGGBB] [--mark-color=RRGGBB] [--accent=RRGGBB] [--origin=TEXT] [--origin-color=RRGGBB] [--lists=FOLDER] [--read-only] [--blank] <path>")

@@ -18,7 +18,7 @@ fn spliced(text: str, at: u64, old: u64, data: str) -> str needs { std.sys.Fs, s
 }
 
 test "a part of a file is replaced and the rest kept" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         try {
             assert spliced("one two three", 4, 3, "2")? == "one 2 three"
             assert spliced("one two three", 4, 3, "twenty")? == "one twenty three"
@@ -33,7 +33,7 @@ test "a part of a file is replaced and the rest kept" {
 }
 
 test "a big file is edited by parts" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { std.sys.Clock.Live, std.sys.SystemFs, std.sys.SystemEnv } {
         try {
             let path = scratch("parts-test.log")
             defer { try { std.sys.Fs.remove(path)? } catch { _ => {} } }

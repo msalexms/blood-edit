@@ -44,7 +44,7 @@ pub fn View.new(path: str, size: Option<u64>) -> View {
 }
 
 /// Shows the end of a big file: in a log, the newest.
-pub fn View.start(mut v: View, mut app: App) needs { std.sys.Fs } {
+pub fn View.start(mut v: View, mut app: App) needs { std.sys.Fs, std.sys.Clock } {
     if v.big is .Some(b) {
         app.big = true
         v.load(mut app, b.total, app.text_rows())
@@ -66,7 +66,7 @@ pub fn View.hides_changes(v: View) -> bool {
 }
 
 /// Does what the last key asked for.
-pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
+pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs, std.sys.Clock } {
     let want = std.mem.replace(mut app.want, Want.Nothing)
     // Another part of the file would take the place of the changes.
     if v.big is .Some(_) && v.under.is_none() && app.ed.is_dirty() {
@@ -112,7 +112,7 @@ pub fn View.serve(mut v: View, mut app: App) needs { std.sys.Fs } {
     v.tell_place(mut app)
 }
 
-fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
+fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs, std.sys.Clock } {
     if app.mirrored {
         app.message = "What changes in the other editor already shows here"
     } else if app.following {
@@ -138,7 +138,7 @@ fn View.follow(mut v: View, mut app: App) needs { std.sys.Fs } {
 
 /// Shows what was added to a followed file; whether anything changed. With the cursor away
 /// from the last line nothing moves, so that it can be read.
-pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs } {
+pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs, std.sys.Clock } {
     if !app.following || v.under.is_some() || !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() {
         return false
     }
@@ -172,7 +172,7 @@ pub fn View.refresh(mut v: View, mut app: App, mut doc: Document) -> bool needs 
 
 /// Reads the file again when another program wrote it, if there is nothing unsaved; whether it did.
 /// The cursor stays on its line. A part of a big file is left as it is.
-pub fn View.reread(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs } {
+pub fn View.reread(mut v: View, mut app: App, mut doc: Document) -> bool needs { std.sys.Fs, std.sys.Clock } {
     if app.outside && app.ed.is_dirty() && !app.following && !app.mirrored && v.big is .None && v.under.is_none() && doc.disk is .Some(old) {
         let now = stamp_of(v.path)
         if now == v.seen || now.0 == 0 || !app.conflict.is_empty() { return false }
@@ -233,7 +233,7 @@ fn View.back(mut v: View, mut app: App) {
     }
 }
 
-fn View.filter(mut v: View, mut app: App, query: str) needs { std.sys.Fs } {
+fn View.filter(mut v: View, mut app: App, query: str) needs { std.sys.Fs, std.sys.Clock } {
     let f = filesearch.Filter.new(query, !app.exact, MAX_HITS)
     if v.big is .Some(b) {
         let at: u64 = 0
@@ -266,13 +266,13 @@ fn View.filter(mut v: View, mut app: App, query: str) needs { std.sys.Fs } {
 }
 
 /// Leaves the list of lines as a file, for the program around the editor to open it apart.
-fn View.keep(mut v: View, mut app: App) needs { std.sys.Fs } {
+fn View.keep(mut v: View, mut app: App) needs { std.sys.Fs, std.sys.Clock } {
     let why = v.write_list(app, "${app.listed.trim()} - ${short_name(v.path)}")
     app.message = if why.is_empty() { "Kept apart" } else { why }
 }
 
 /// Writes the lines of `list` in the folder for them, as `name`; why it can't.
-fn View.write_list(v: View, list: App, name: str) -> str needs { std.sys.Fs } {
+fn View.write_list(v: View, list: App, name: str) -> str needs { std.sys.Fs, std.sys.Clock } {
     try {
         std.sys.Fs.make_dir_all(v.lists)?
         // Whole or not there yet.
@@ -301,7 +301,7 @@ fn list_name(text: str) -> str {
     out.trim().clone()
 }
 
-fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs } {
+fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(b) = v.big else { return }
     let path = v.path.clone()
     let hit = filesearch.find(b.total, if forward { b.end } else { b.start }, app.query, !app.exact, forward) { at, len => read_piece(path, at, len) }
@@ -316,7 +316,7 @@ fn View.find(mut v: View, mut app: App, forward: bool) needs { std.sys.Fs } {
 }
 
 /// To the next or previous line of `level` past the window of a big file.
-fn View.find_level(mut v: View, mut app: App, level: u8, forward: bool) needs { std.sys.Fs } {
+fn View.find_level(mut v: View, mut app: App, level: u8, forward: bool) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(b) = v.big else { return }
     let hit: Option<u64> = .None
     let at = if forward { b.end } else { b.start }
@@ -361,7 +361,7 @@ fn View.find_level(mut v: View, mut app: App, level: u8, forward: bool) needs { 
 }
 
 /// Goes to a line number or to a time.
-fn View.goto(mut v: View, mut app: App, text: str) needs { std.sys.Fs } {
+fn View.goto(mut v: View, mut app: App, text: str) needs { std.sys.Fs, std.sys.Clock } {
     let .Some(b) = v.big else { return }
     let path = v.path.clone()
     let total = b.total
@@ -388,7 +388,7 @@ fn View.goto(mut v: View, mut app: App, text: str) needs { std.sys.Fs } {
 }
 
 /// Where 1-based `line` starts in the file, or the end of the file.
-fn start_of_line(path: str, total: u64, line: u64) -> u64 needs { std.sys.Fs } {
+fn start_of_line(path: str, total: u64, line: u64) -> u64 needs { std.sys.Fs, std.sys.Clock } {
     let left: u64 = if line > 0 { line - 1 } else { 0 }
     let at: u64 = 0
     while left > 0 && at < total {
@@ -413,7 +413,7 @@ fn start_of_line(path: str, total: u64, line: u64) -> u64 needs { std.sys.Fs } {
 }
 
 /// Moves the window when the cursor gets near its edge.
-fn View.follow_cursor(mut v: View, mut app: App) needs { std.sys.Fs } {
+fn View.follow_cursor(mut v: View, mut app: App) needs { std.sys.Fs, std.sys.Clock } {
     if !(app.mode is .Edit) || app.ed.cursor() != app.ed.anchor() || v.under.is_some() {
         return
     }
@@ -432,7 +432,7 @@ fn View.follow_cursor(mut v: View, mut app: App) needs { std.sys.Fs } {
 }
 
 /// Puts in `app` the part of the file around offset `at`, with the cursor there.
-fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } {
+fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs, std.sys.Clock } {
     // A log grows, or is cut, while it is looked at.
     let total = big_size(v.path) ?? (if v.big is .Some(b) { b.total } else { 0 })
     let at = std.num.min(at, total)
@@ -467,7 +467,7 @@ fn View.load(mut v: View, mut app: App, at: u64, row: u64) needs { std.sys.Fs } 
 
 /// Shows the part of the file that starts at `at`, with the cursor on its first line or, with
 /// `at_end`, on the last one.
-fn View.load_from(mut v: View, mut app: App, at: u64, at_end: bool) needs { std.sys.Fs } {
+fn View.load_from(mut v: View, mut app: App, at: u64, at_end: bool) needs { std.sys.Fs, std.sys.Clock } {
     app.following = false
     let total = big_size(v.path) ?? (if v.big is .Some(b) { b.total } else { 0 })
     let start = std.num.min(at, total.saturating_sub(WINDOW))
@@ -533,13 +533,15 @@ fn View.mark(mut v: View, at: u64, lines: u64) {
 }
 
 /// Counts some of the lines before the part on hand; whether their number is known now.
-pub fn View.count(mut v: View, mut app: App) -> bool needs { std.sys.Fs } {
+pub fn View.count(mut v: View, mut app: App) -> bool needs { std.sys.Fs, std.sys.Clock } {
     if app.line_exact || v.under.is_some() { return false }
     let .Some(b) = v.big else { return false }
     let start = b.start
     let near: (u64, u64) = (0, 0)
     for m in v.marks { if m.0 <= start && m.0 >= near.0 { near = m } }
-    let piece = read_piece(v.path, near.0, std.num.min(COUNTED, start - near.0))
+    // Those of another computer come while something else is done.
+    let far = far_size(v.path).is_some()
+    let piece = if far { far_read(v.path, near.0, std.num.min(FAR_PIECE * 4, start - near.0), false) } else { read_piece(v.path, near.0, std.num.min(COUNTED, start - near.0)) }
     if piece.is_empty() { return false }
     let lines = near.1 + std.bytes.count_byte(piece.view_of(), '\n')
     v.mark(near.0 + piece.len(), lines)

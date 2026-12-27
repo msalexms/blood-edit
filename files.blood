@@ -56,6 +56,7 @@ fn read_bytes(path: str, most: u64) -> std.bytes.Bytes needs { std.sys.Fs } fail
 
 /// The size of a file too big to edit, `None` for any other path.
 pub fn big_size(path: str) -> Option<u64> needs { std.sys.Fs } {
+    if far_size(path) is .Some(far) { return .Some(far.0) }
     try {
         let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
         if info.kind == std.sys.FileKind.File && info.len > MAX_FILE { .Some(info.len) } else { .None }
@@ -66,11 +67,13 @@ pub fn big_size(path: str) -> Option<u64> needs { std.sys.Fs } {
 
 /// The size of `path`, 0 when it is not there.
 pub fn size_of(path: str) -> u64 needs { std.sys.Fs } {
+    if far_size(path) is .Some(far) { return far.0 }
     try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.len } catch { _ => 0 }
 }
 
 /// The size of `path` and when it was written, to see that it changed.
 pub fn stamp_of(path: str) -> (u64, i64) needs { std.sys.Fs } {
+    if far_size(path) is .Some(far) { return far }
     try {
         let info = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
         (info.len, info.modified.ns)
@@ -79,7 +82,8 @@ pub fn stamp_of(path: str) -> (u64, i64) needs { std.sys.Fs } {
 
 /// Up to `len` bytes of `path` from `at`; fewer, or none, when it cannot be read. The file is
 /// not kept open, so whoever writes it can still rename or cut it.
-pub fn read_piece(path: str, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } {
+pub fn read_piece(path: str, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Clock } {
+    if far_size(path).is_some() { return far_read(path, at, len, true) }
     let out = std.bytes.Bytes.new()
     try {
         let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
@@ -107,7 +111,7 @@ pub fn Document.view_only(path: str) -> Document {
 fn plain_encoding() -> textcodec.Encoding { textcodec.Encoding.Utf8 { bom: false } }
 
 /// Whether `path` is of bytes and not of text, from its start.
-pub fn is_binary(path: str) -> bool needs { std.sys.Fs } { textcodec.looks_binary(read_piece(path, 0, 8192)) }
+pub fn is_binary(path: str) -> bool needs { std.sys.Fs, std.sys.Clock } { textcodec.looks_binary(read_piece(path, 0, 8192)) }
 
 /// Reads `path`; a path with nothing there is a new, empty document.
 pub fn Document.open(path: str) -> Document needs { std.sys.Fs } fails { Refused } { Document.open_as(path, .None)? }
