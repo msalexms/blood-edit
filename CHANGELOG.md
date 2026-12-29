@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.1
+
+For Blood 0.0.26. It does the same as 0.22.0, which is the one for Blood 0.0.23.
+
 ## 0.22.0
 
 - `--code-colors`: the colours of each kind of word, for a program whose theme has its own. It can change them, and those of the selection, while the file is open.
